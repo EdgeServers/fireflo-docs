@@ -131,6 +131,29 @@ déjà au-delà d'un plafond garde ce qu'il a et ne peut rien ajouter tant que l
 La minute est comptée sur chaque nœud : dans un cluster, un revendeur peut faire ce nombre
 d'écritures sur chaque nœud.
 
+## Files Kafka des fournisseurs
+
+À partir de 0.18.3. Backbone Kafka uniquement ; une passerelle sur la file en mémoire l'ignore.
+
+| Propriété | Portée | Défaut | Ce qu'elle limite |
+| :--- | :--- | :--- | :--- |
+| `smsg.kafka.vendor.headofline.seconds` | globale (toute la passerelle, chaque fournisseur) | `300` | Combien de temps, en secondes, le premier message inachevé d'une partition Kafka d'un fournisseur peut retenir la position enregistrée de ce fournisseur pendant que les messages derrière lui sont envoyés. Au-delà, la passerelle journalise le message une fois (`kafka.vendor.headofline.stuck`, avec l'endroit où il s'est arrêté), le remet en fin de file du fournisseur, le vérifie contre les enregistrements d'appels avant de l'envoyer, et laisse la position enregistrée avancer. `0` désactive la vérification ; une valeur négative empêche la passerelle de démarrer. Lue au démarrage : redémarrez pour la changer. |
+
+**Pourquoi elle existe.** La position enregistrée d'un fournisseur dans Kafka ne peut avancer qu'au-delà
+de messages terminés. Un message qui ne se termine jamais la retient sur place pendant que tout ce qui
+est derrière lui est envoyé, et un redémarrage relit alors tout cela. Avant 0.18.3, seul un fournisseur
+inactif était réparé ; un fournisseur occupé continuait d'envoyer pendant que sa position restait
+immobile.
+
+**Ce qu'elle ne fait pas.** Un fournisseur retenu ou en pause est laissé tel quel, de même qu'un message
+qui attend que le broker accepte une transmission (vers le routeur, une nouvelle tentative ou la file
+des lettres mortes) : cette transmission est retentée jusqu'à ce que le broker la prenne.
+
+La clé n'est pas listée sur la page Gateway settings du panneau de contrôle. La passerelle la lit
+quand même depuis la table des réglages ou le fichier de configuration : ajoutez-la par son nom
+(Réglages de la passerelle → Ajouter une clé) ou dans le fichier. Ce que signifie la ligne de log est
+expliqué dans [Un fournisseur relit sa file](/platform/troubleshooting/vendor-reads-its-queue-again).
+
 ## Refus de produit et de tarification
 
 Trois interrupteurs, **tous éteints par défaut**, qui transforment une mauvaise configuration

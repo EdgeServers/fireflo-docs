@@ -1,0 +1,122 @@
+---
+title: "Un fournisseur relit sa file"
+description: "Quatre lignes de log de 0.18.3 qui apparaissent quand un fournisseur relit sa file Kafka depuis une ancienne position, ce que chacune signifie, et que faire."
+---
+
+À partir de 0.18.3, sur le backbone Kafka uniquement. Quand la position enregistrée d'un fournisseur
+dans Kafka est perdue ou remise à zéro, le fournisseur relit sa file à partir d'un point plus ancien.
+La passerelle vérifie chaque message relu contre les enregistrements d'appels et écarte ceux qui ont
+déjà été envoyés. Ces quatre lignes de log, toutes en WARN, vous disent que cela se produit. Pourquoi
+cela arrive et ce que fait la vérification est décrit dans
+[Files d'attente et tentatives](/platform/routing/queues-and-retries#quand-un-fournisseur-relit-sa-file-kafka).
+
+| Ligne de log | Signifie | Que faire |
+| :--- | :--- | :--- |
+| `kafka.vendor.replay.dropped` | Des messages relus avaient déjà été envoyés, terminés ou clos, et ont été écartés | Quelques-uns après un redémarrage : rien. Beaucoup, ou un nombre qui croît : cherchez pourquoi le fournisseur a perdu sa position |
+| `kafka.vendor.replay.verify.failed` | Des messages relus n'ont pas pu être vérifiés parce que la base de données ne répondait pas | Réparez la base de données. Rien n'est envoyé ni remboursé entre-temps |
+| `vendor.expired.skipped` | Un message expiré relu n'a pas été remboursé, parce qu'il avait été envoyé | Comme pour `kafka.vendor.replay.dropped` |
+| `kafka.vendor.headofline.stuck` | Un message a retenu la position du fournisseur trop longtemps et a été remis en fin de file | Rien, en général. Envoyez la ligne au support si elle se répète |
+
+## `kafka.vendor.replay.dropped`
+
+```text
+kafka.vendor.replay.dropped worker=… partition=[…] records=N total=N
+```
+
+Le fournisseur a lu des messages qu'il a pu envoyer auparavant, et les enregistrements d'appels disent
+que chacun avait déjà été accepté par ce fournisseur, était déjà terminé ou avait déjà été clos. Ils ont
+été écartés : **ni renvoyés, ni expirés, ni remboursés, aucun accusé**. La ligne est écrite au plus une
+fois toutes les dix secondes ; `records` est le nombre depuis la dernière ligne et `total` le nombre
+jusqu'ici. La métrique `fireflo_kafka_vendor_replay_dropped_total`, par fournisseur, compte chaque
+message écarté.
+
+**Quelques-unes juste après un redémarrage ou un rééquilibrage sont normales.** Ce sont les messages
+que l'exécution précédente avait en main quand elle s'est arrêtée.
+
+**Un nombre élevé ou croissant** signifie que le fournisseur relit sa file depuis une ancienne position.
+Regardez son groupe de consommateurs sur le broker :
+
+```bash
+kafka-consumer-groups.sh --bootstrap-server <broker> --describe --group fireflo-vendor-<worker>
+```
+
+Un `CURRENT-OFFSET` loin derrière `LOG-END-OFFSET` alors que le fournisseur envoie normalement, c'est la
+relecture. Elle se résorbe d'elle-même à la vitesse de la vérification, sans rien envoyer ni
+rembourser ; il n'y a rien à faire. Tant qu'elle dure, le retard du fournisseur compte comme backlog,
+si bien que des clients peuvent être refusés `vendorBacklog` pour ce fournisseur jusqu'à ce qu'il ait
+rattrapé son retard.
+
+Cherchez ensuite pourquoi le groupe a perdu sa position : un broker a redémarré sans ses positions
+enregistrées, un opérateur les a remises à zéro, ou une ligne `kafka.vendor.headofline.stuck`
+ci-dessous.
+
+## `kafka.vendor.replay.verify.failed`
+
+```text
+kafka.vendor.replay.verify.failed worker=… partitions=[…] records=N
+```
+
+Les messages relus n'ont pas pu être vérifiés, parce que la base de données ne répondait pas. Ils ne
+sont pas pris : la partition attend cinq secondes et réessaie. **Rien n'est envoyé ni remboursé tant que
+cela dure.** Réparez la base de données ; le fournisseur reprend de lui-même dès qu'elle répond.
+
+## `vendor.expired.skipped`
+
+```text
+vendor.expired.skipped worker=…
+```
+
+Un message expiré relu **n'a pas été remboursé**, parce que les enregistrements d'appels disent qu'il a
+été envoyé. Avant 0.18.3, il aurait été remboursé et doté d'un accusé EXPIRED. Écrite au plus une fois
+toutes les dix secondes. Cela couvre aussi un fournisseur qu'aucun nœud de la passerelle ne fait
+tourner. La cause est la même que pour `kafka.vendor.replay.dropped`.
+
+## `kafka.vendor.headofline.stuck`
+
+```text
+kafka.vendor.headofline.stuck worker=… partition=N offset=N heldFor=Ns state=… serial=… part=N settledBehind=N
+```
+
+Un message a retenu la position enregistrée de sa partition plus longtemps que
+`smsg.kafka.vendor.headofline.seconds` (300 secondes par défaut) pendant que `settledBehind` messages
+derrière lui étaient envoyés. Laissée telle quelle, la position n'avancerait jamais, et un redémarrage
+les relirait tous. La ligne est écrite une fois par message et se termine par ce que la passerelle a
+fait :
+
+- **remis en fin de file** (*let go of and produced again at the tail of the topic*) : le message est
+  vérifié contre les enregistrements d'appels avant d'être envoyé, et la position enregistrée avance
+  dès que le broker a la copie. Compté dans `fireflo_kafka_vendor_headofline_stuck_total`.
+- **laissé tel quel** (*left as it is*) : le message attend que le broker accepte une transmission (vers
+  le routeur, une nouvelle tentative ou la file des lettres mortes), qui est retentée jusqu'à ce que le
+  broker la prenne. Vérifiez le broker.
+
+`state` dit où en était le message quand il s'est arrêté : `in-hand` (le fournisseur l'a pris et n'en
+a jamais terminé), `queued` ou `handed-on`. Il ajoute `awaiting-answers=k/n` quand le message attendait
+les réponses du fournisseur, et `adopted-redeliveries=N` quand le même message est arrivé de nouveau
+entre-temps.
+
+Une telle ligne de temps en temps ne demande rien. Si elle se répète, envoyez la ligne, avec la
+version de la passerelle, à **support@fireflo.au** : elle montre pourquoi le message s'est arrêté.
+Mettre la clé à `0` désactive cette reprise (redémarrez pour l'appliquer) ; voir
+[Limites](/reference/config/limits#files-kafka-des-fournisseurs).
+
+## Les deux métriques
+
+| Métrique | Compte |
+| :--- | :--- |
+| `fireflo_kafka_vendor_replay_dropped_total` | Les messages relus et écartés parce qu'ils avaient déjà été envoyés, terminés ou clos. Par fournisseur |
+| `fireflo_kafka_vendor_headofline_stuck_total` | Les messages qui ont retenu trop longtemps la position d'un fournisseur et ont été remis en fin de sa file |
+
+Un saut brusque de la première après un redémarrage du broker ou de la passerelle est le signe qu'un
+fournisseur a perdu sa position.
+
+## Voir aussi
+
+<CardGroup cols={2}>
+  <Card title="Files d'attente et tentatives" icon="rotate" href="/platform/routing/queues-and-retries#quand-un-fournisseur-relit-sa-file-kafka">
+    Ce qui se passe quand un fournisseur perd sa position, avant et à partir de 0.18.3.
+  </Card>
+  <Card title="Limites" icon="gauge" href="/reference/config/limits#files-kafka-des-fournisseurs">
+    `smsg.kafka.vendor.headofline.seconds`.
+  </Card>
+</CardGroup>

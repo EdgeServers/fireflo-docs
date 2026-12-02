@@ -123,3 +123,68 @@ Quand le broker disparaît, REST retombe sur la file en processus et continue de
 rejette, rien n'erreur, le débit est inchangé. Alertez sur `amqp.bridge.degraded`, sinon un broker peut
 être hors service pendant des jours pendant que tous les tableaux de bord semblent en bonne santé.
 </Warning>
+
+## Quand un fournisseur relit sa file Kafka
+
+Sur le backbone Kafka, chaque fournisseur a sa propre file sur le broker, et le broker garde la
+**position enregistrée** du fournisseur dans cette file : jusqu'où le fournisseur a terminé. Après un
+redémarrage, le fournisseur reprend à partir de là. Si cette position est perdue ou remise à zéro — le
+broker l'a perdue après une panne de stockage, quelqu'un l'a remise à la main, ou un message inachevé
+l'a retenue plus longtemps que la file ne garde ses messages — le fournisseur repart du plus ancien
+message que le broker garde encore. Chaque message après ce point est lu une seconde fois, et la
+plupart ont été envoyés il y a plusieurs jours.
+
+**Avant 0.18.3**, la passerelle traitait ces messages comme nouveaux :
+
+- un message plus ancien que l'expiration fournisseur de 24 heures était clos comme **EXPIRED** :
+  remboursé, avec un accusé EXPIRED au client, alors qu'il avait été envoyé ;
+- un message plus récent était **envoyé une seconde fois** ;
+- pendant qu'elle les traitait, le fournisseur affichait un retard de plusieurs millions et les clients
+  étaient refusés `vendorBacklog`.
+
+Sur une passerelle de production, le 2026-12-02, cela a remboursé 2 896 275 messages qui avaient été
+envoyés.
+
+**À partir de 0.18.3**, chaque message qui a pu être envoyé auparavant est vérifié contre les
+enregistrements d'appels avant que le fournisseur n'en fasse quoi que ce soit. La passerelle pose la
+question une fois pour tout un lot, si bien qu'une grande relecture est absorbée en quelques secondes à
+quelques minutes. Un message est **écarté** — ni envoyé, ni remboursé, aucun accusé, aucun nouvel
+enregistrement d'appel — quand :
+
+- ce fournisseur l'a déjà accepté (une ligne `cdr_submit` pour ce fournisseur avec le statut 0 ; une
+  tentative refusée, ou une tentative chez un autre fournisseur, ne compte pas), ou
+- il est déjà terminé (une ligne `cdr_final`), ou
+- il a déjà été clos (une ligne dans `vendor_queue_expiry`).
+
+Les messages de plus de deux jours sont cherchés dans les vues d'archive. Chaque message écarté est
+compté dans `fireflo_kafka_vendor_replay_dropped_total` et journalisé comme
+`kafka.vendor.replay.dropped`.
+
+**Quand la base de données ne répond pas**, les messages concernés ne sont pas pris. Ils attendent et
+sont vérifiés de nouveau toutes les cinq secondes (`kafka.vendor.replay.verify.failed`). Rien qui a pu
+être envoyé n'est envoyé ou remboursé sans la vérification.
+
+**L'étape d'expiration pose la même question** avant de rembourser, y compris pour un fournisseur
+qu'aucun nœud de la passerelle ne fait tourner. Un message que les enregistrements d'appels disent
+envoyé est passé sans remboursement (`vendor.expired.skipped`).
+
+**Un message bloqué ne retient plus la position pour de bon.** Quand le premier message inachevé d'une
+partition d'un fournisseur reste inachevé pendant `smsg.kafka.vendor.headofline.seconds` (300 par
+défaut) alors que les messages derrière lui sont envoyés, la passerelle le journalise une fois
+(`kafka.vendor.headofline.stuck`), le remet en fin de file du fournisseur, où il est vérifié comme
+ci-dessus avant d'être envoyé, et laisse la position enregistrée avancer. Avant 0.18.3, seul un
+fournisseur inactif était réparé ainsi. Voir [Limites](/reference/config/limits#files-kafka-des-fournisseurs).
+
+Ce que la vérification ne peut pas voir :
+
+- **Un message long est jugé sur sa première partie.** Si la passerelle plante dans l'instant entre
+  l'acceptation de la partie 1 et l'envoi des autres parties, ces parties ne sont pas envoyées après
+  une relecture.
+- **Un message re-routé vers un autre fournisseur** et accepté là-bas n'est pas reconnu chez le premier
+  fournisseur, et peut y être renvoyé. Il est facturé une fois.
+- **Les enregistrements d'appels pas encore écrits.** Un enregistrement qui attend encore dans le
+  journal d'écriture différée local de la passerelle juste après un redémarrage n'est pas vu ; un
+  message envoyé dans les derniers instants avant un redémarrage peut donc encore être renvoyé. Il est
+  facturé une fois.
+
+Que faire quand cela arrive : [Un fournisseur relit sa file](/platform/troubleshooting/vendor-reads-its-queue-again).
