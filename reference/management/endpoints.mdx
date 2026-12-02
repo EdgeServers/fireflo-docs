@@ -100,6 +100,8 @@ which now require a `ref` (in the body, or `?ref=` on the `GET`):
 | `GET` | `/manage/accounts/{id}` |
 | `PUT` | `/manage/accounts/{id}/tags` (the `ref` was optional before 0.17.3) |
 | `POST` | `/manage/quote`, when it names an account |
+| `DELETE` | `/manage/accounts/{id}/logins/{systemId}?ref=` — switch an SMPP login off (from 0.18.1 `400` `REF_REQUIRED` without one; before, a `400` with no code) |
+| `POST` | `/manage/accounts/{id}/logins/{systemId}/enable?ref=` — switch it back on (from 0.18.1) |
 
 | Answer | When |
 | :--- | :--- |
@@ -118,3 +120,54 @@ already carries a reference cannot be claimed.
 | Property | Scope | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `smsg.manage.claim.enabled` | gateway-wide | `true` | From 0.17.3. Whether a platform may claim an account that carries no reference. `false` refuses every claim with `409`, naming the key. Set it once every platform has claimed the accounts it runs. |
+
+### Switching an SMPP login off and on
+
+From 0.18.1 **switching a login off ends its live sessions.** The gateway that takes the change closes
+the sessions bound with that login at once, and every other node closes its own at its next
+configuration check; the log shows `credential.switched_off`. This holds however the login is
+switched off: the platform API's `disableLogin`, `DELETE /manage/accounts/{id}/logins/{systemId}`, the
+reseller API, the control panel's login switch, or archiving the account. Before 0.18.1 a client
+already bound stayed connected until it unbound by itself. Switching a whole account off is unchanged:
+binds already open stay up until they drop.
+
+**Switching it back on** — the platform API's `enableLogin` (capability `login_enable`) or
+`POST /manage/accounts/{id}/logins/{systemId}/enable?ref=`, which answers `204` — undoes switching it
+off. The login comes back with the same system id and password, so the customer's SMPP client binds
+again as it was. The gateway that takes the call accepts the next bind at once, with no restart; other
+nodes follow at their next configuration check. Calling it for a login that is already on changes
+nothing and still succeeds.
+
+| Answer | When |
+| :--- | :--- |
+| `404` | The account or the login does not exist, the login was deleted, or the account carries another platform's reference |
+| `409`, code `SYSTEM_ID_TAKEN` | Another login was given the same system id while this one was off |
+| `409` | The account is archived |
+| `400`, code `REF_REQUIRED` | No `ref` |
+
+A client that kept retrying its bind while the login was off may be paused for up to 30 seconds by the
+bind back-off after the login is switched back on; it clears by itself.
+
+### Looking at an account before a claim
+
+From 0.18.0 a platform can look at an account before it claims it, through the platform API's
+`peekAccount` (capability `account_peek`), and change nothing. It shows what a claim would take over:
+whether the account is the caller's or unowned, its label, parent and currency, its balance, free and
+reserved credit, the products its logins name, its logins — type, system id and whether each is on,
+never a password or key — and its tags. It is refused exactly where the claim itself would be: an
+account another platform holds, or any unmarked account while `smsg.manage.claim.enabled` is `false`,
+shows nothing. An account whose balance was stored without a currency shows none.
+
+### Capabilities
+
+The status endpoint's `capabilities`, and the `api` map on `/ops/health`, name what a gateway can do.
+Those 0.18.x added, each always announced on a gateway that has it:
+
+| Capability | From | What it says |
+| :--- | :--- | :--- |
+| `grpc_cdr` | 0.18.0 | A platform session can stream its accounts' message records — see [Running the gRPC API](/platform/operations/grpc#message-records-for-a-platform) |
+| `account_peek` | 0.18.0 | `peekAccount` is available |
+| `login_enable` | 0.18.1 | `enableLogin` and its REST twin are available, and switching a login off ends its sessions |
+
+A platform that finds a capability missing leaves the feature alone: FireFlo OMNI, for one, switches
+no login off on a gateway without `login_enable`.

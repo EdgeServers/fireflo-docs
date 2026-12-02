@@ -35,6 +35,19 @@ Do not respond by opening more sessions. The limit is per account, not per sessi
 connection slots and changes nothing.
 </Accordion>
 
+<Accordion title="I got ESME_RMSGQFUL (20); is it safe to resend?">
+Yes. `0x14` means the gateway could not take the message just now — a full queue, too many of your
+messages waiting for credit or, from gateway 0.18.2, a hand-off inside the gateway that was not
+confirmed in time. Nothing was charged and the message will not be sent, so resend it after a pause.
+
+From 0.18.2 no refusal carries a message id. On earlier gateways a `0x14` for an unconfirmed hand-off
+could carry one, and that message might still be sent, so a resend could arrive twice.
+
+The same holds if your session closes before you read a `submit_sm_resp`: from 0.18.2 a message whose
+answer could not reach you is not sent and not charged, unless it had already gone. Resending it after
+you reconnect is usually right; in the rare case it had already gone, the handset gets it twice.
+</Accordion>
+
 <Accordion title="My bind is refused but the credentials are right">
 Usually a limit, and usually one of your own making: **a stale session still counted against your
 per-user cap**.

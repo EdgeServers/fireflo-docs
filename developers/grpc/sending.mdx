@@ -123,12 +123,15 @@ over gRPC **or REST**, whichever login sent it — is answered with the first se
 
 A send that was **refused** frees its reference, so the corrected request may reuse it. The rules
 are REST's, described in full under
-[Retrying safely with `client_ref`](/reference/api/send#retrying-safely-with-client_ref) — including
-the one narrow gap on a gateway cluster.
+[Retrying safely with `client_ref`](/reference/api/send#retrying-safely-with-client_ref). From 0.18.2
+a reference never produces a second copy: a send whose reference cannot be checked, or whose first
+send is still in flight after 6.5 seconds, is refused `UNAVAILABLE` with `DB_UNAVAILABLE` and a retry
+delay of 5 seconds; retry it with the same `client_ref`.
 
-This matters most for one answer in particular: `UNKNOWN` with `OUTCOME_UNKNOWN`, where the message may
-be on its way. **Retry that only with the same `client_ref`.** See
-[Errors and status codes](/developers/grpc/errors#outcome_unknown-retry-only-with-client_ref).
+`UNKNOWN` with `OUTCOME_UNKNOWN` frees the reference too: from 0.18.2 that message was refused,
+refunded and will not be sent, so a retry is a new message. On older gateways it could still be on its
+way, and only a retry with the same `client_ref` was safe. See
+[Errors and status codes](/developers/grpc/errors#outcome_unknown-refused-and-safe-to-retry).
 
 ## `SendStream`: many messages on one stream
 

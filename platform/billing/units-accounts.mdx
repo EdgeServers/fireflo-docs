@@ -85,6 +85,33 @@ A units login is not its parent on the self-service API.
 - The rate quote, credit transfers, sender ID and template registrations and the batch list answer
   `403` with code `UNITS_LOGIN`. Those belong to the account that pays.
 
+## Where it may send
+
+From **0.18.1** a units account's own rate rules say where it may send. They never price it — its
+parent's tariff does — and until 0.18.1 they were ignored. Now:
+
+- **A units account with no rate rule of its own** may send anywhere its parent's tariff prices, as
+  before.
+- **A units account with any rate rule of its own** may send only where one of those rules matches the
+  message's product and destination. The amounts on the rules are not used.
+- **Anything else is refused at submit**, before anything is charged or any unit taken, with the
+  answer a direct customer gets outside its own tariff: SMPP `0x418`, REST `UNRATED`, gRPC
+  `PERMISSION_DENIED` with `UNRATED`, recorded as unrated. This holds whatever the parent's tariff
+  prices and whatever `smsg.rating.unrated.refuse` says.
+
+This is how a platform keeps a reseller's customer to the countries it is allowed: FireFlo OMNI writes
+one rule per allowed country onto the units account, and an empty tariff removes the restriction. A
+price quote for the units account, and the control panel's message tester, show no price where it may
+not send.
+
+<Warning>
+**A rate rule placed by hand on a units account was ignored until 0.18.1 and restricts it after the
+update.** Check for such rules before updating, and remove any that was not meant as a restriction.
+</Warning>
+
+A country whose numbers sit inside another country's prefix — Canada inside `+1` — is let through when
+only the wider country is allowed, because a rate rule cannot say "not".
+
 ## How fast it may send
 
 A units account can have a speed limit of its own, on top of its parent's. The platform that manages

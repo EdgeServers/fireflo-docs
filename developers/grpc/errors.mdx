@@ -1,6 +1,6 @@
 ---
 title: "Errors and status codes"
-description: "Every refusal as REST status, gRPC code and ErrorDetail code side by side, what to do about each — and why OUTCOME_UNKNOWN is UNKNOWN rather than UNAVAILABLE."
+description: "Every refusal as REST status, gRPC code and ErrorDetail code side by side, what to do about each — and what OUTCOME_UNKNOWN means from 0.18.2."
 ---
 
 Every refusal carries an **`ErrorDetail`** in the status details, and it says what
@@ -28,7 +28,7 @@ On a [`SendStream`](/developers/grpc/sending#sendstream-many-messages-on-one-str
 | `code` | The error code, as in the table below. |
 | `message` | The REST error message, word for word. It is also the gRPC status message. |
 | `retry_after_seconds` | When a retry helps: how long to wait, as REST's `Retry-After`. |
-| `message_id` | `OUTCOME_UNKNOWN` only: the message that may be on its way. |
+| `message_id` | `OUTCOME_UNKNOWN` only: the id the refused message would have had. From 0.18.2 it is never sent. |
 | `field` | `INVALID_ARGUMENT` only: the request field at fault, as named in the proto. |
 
 **Branch on `code`, not on `message`.** The message is for a person reading a log and may be worded
@@ -59,7 +59,8 @@ delay, for client libraries that honour it.
 | The gateway is restarting | 503 | `UNAVAILABLE` | `SHUTTING_DOWN` | 5 s | Reconnect, log in, retry. |
 | The destination's carrier is backed up / not connected | 503 | `UNAVAILABLE` | `VENDOR_BACKLOG` / `VENDOR_UNAVAILABLE` | 30 s | Retry after the delay. |
 | The gateway's database is not keeping up | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Retry after the delay. |
-| **The hand-off did not answer; the message may have been sent** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, with `message_id` | 5 s, no `RetryInfo` | **Retry only with the same `client_ref`.** See below. |
+| Your `client_ref` could not be checked, or a first send with it is still in flight after 6.5 s (from 0.18.2) | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Retry after the delay **with the same `client_ref`**. Nothing was charged. Once the first send has finished, the retry gets its answer. |
+| **The hand-off did not answer** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, with `message_id` | 5 s, no `RetryInfo` | From 0.18.2 refused, refunded and never sent: retry. Before 0.18.2, retry only with the same `client_ref`. See below. |
 | Accepted and could not be queued | 500 | `INTERNAL` | `CANNOT_SEND` | — | Any charge is reversed. Retry with the same `client_ref`. |
 | A message over the size limit | — | `RESOURCE_EXHAUSTED` | none — raised by the transport | — | Send it smaller. |
 | Too many calls held open: receipt streams, pulls or send streams on one session, calls on one connection, or long-lived calls from one address (from 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Close calls you no longer use, or share one stream. The defaults are 4 `Subscribe`, 8 `Pull` and 16 `SendStream` per session. |
@@ -72,21 +73,30 @@ delay, for client libraries that honour it.
 With no `ErrorDetail` at all, the request was too large and will never succeed as it is.
 </Tip>
 
-## `OUTCOME_UNKNOWN`: retry only with `client_ref`
+## `OUTCOME_UNKNOWN`: refused, and safe to retry
+
+The gateway could not confirm the hand-off of the message in time.
+
+**From 0.18.2 the message is refused.** Its charge is given back at once, it is never sent — even if
+it reaches the gateway's queue later — and its `client_ref` is freed. A retry, with or without the
+same `client_ref`, is a new message, and is safe. The `message_id` in the detail names the refused
+message.
 
 <Warning>
-**`OUTCOME_UNKNOWN` is `UNKNOWN`, not `UNAVAILABLE`, on purpose.** The message may be on its way and
-has been charged. Many gRPC client libraries retry `UNAVAILABLE` automatically — which here would
-send it twice.
+**Before 0.18.2 the message could still be on its way, and stayed charged.** That is why the code is
+`UNKNOWN`, not `UNAVAILABLE`: many gRPC client libraries retry `UNAVAILABLE` automatically, which on
+those gateways would send it twice. The code is unchanged from 0.18.2, so no client's handling of it
+has to change.
 
-Retry an `UNKNOWN` **only with the same `client_ref`**. If the first attempt went through, you get its
-`message_id` back with `duplicate: true` and nothing is sent again. If it did not, the retry sends it.
-Without a `client_ref` there is no safe retry: the `message_id` in the detail is the one to watch for
-on a receipt.
+Where you cannot be sure your provider runs 0.18.2 or later, retry an `UNKNOWN` **only with the same
+`client_ref`**: if the first attempt went through you get its `message_id` back with
+`duplicate: true`, and if it did not, the retry sends it. On 0.18.2 and later the same retry is simply
+a new message.
 </Warning>
 
 For the same reason, if you configure a retry policy in your client library (a gRPC service config
-`retryPolicy`), list `UNAVAILABLE` and `RESOURCE_EXHAUSTED` in it and **never** `UNKNOWN`.
+`retryPolicy`), list `UNAVAILABLE` and `RESOURCE_EXHAUSTED` in it and **never** `UNKNOWN`. Retry an
+`UNKNOWN` in your own code, with the same `client_ref`.
 
 ## Sessions and the API itself
 

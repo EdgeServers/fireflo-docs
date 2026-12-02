@@ -29,7 +29,7 @@ should *do*.
 | `415` | **Never** | Fix the `Accept` header. |
 | `429` | **Yes**, backed off | Transient by definition. |
 | `500` | **Yes**, once or twice | The charge was reversed — see below. |
-| `503` with a `code` | **Yes**, after `Retry-After` | The gateway's own: `CREDIT_PENDING` (from 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `SHUTTING_DOWN` and others. Nothing was charged. |
+| `503` with a `code` | **Yes**, after `Retry-After` | The gateway's own: `CREDIT_PENDING` (from 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `DB_UNAVAILABLE`, `OUTCOME_UNKNOWN`, `SHUTTING_DOWN` and others. Nothing was charged. Keep the same `client_ref` on the retry. |
 | `503` with only a `message` | **Yes**, backed off | The gateway's own too: a full queue, or (from 0.17.2) too many of your messages already waiting for credit. Nothing was charged. |
 | `502`, `504`, or a `503` without a FireFlo JSON body | **Yes** | Not from the gateway; a proxy in front of it. |
 
@@ -99,6 +99,27 @@ the gateway's database was slow or not answering for a moment.
 
 **That one is transient: retry it after the delay.** A `402` is different: the balance will not cover
 the message, and retrying cannot change that.
+</Accordion>
+
+<Accordion title="503 DB_UNAVAILABLE on a send with a client_ref">
+From 0.18.2 a send carrying a `client_ref` is never sent twice. When the gateway cannot check whether
+the reference was already used — its database is not answering — or a first send with the same
+reference is still being handed on after 6.5 seconds, the send is refused `503` with code
+`DB_UNAVAILABLE` and `Retry-After: 5`. Nothing was charged.
+
+**Retry with the same reference after the delay.** Once the first send has finished, the retry is
+answered `200` with its `messageId` and `duplicate: true`, or sent afresh if the first was refused.
+While the gateway's database is down, every send carrying a `client_ref` is refused this way; a send
+without one is not.
+</Accordion>
+
+<Accordion title="503 OUTCOME_UNKNOWN">
+The gateway could not confirm the hand-off of your message in time. From 0.18.2 it was refused: the
+charge is given back at once, it will not be sent, and its `client_ref` is free again, so **a retry is
+safe** and is a new message. The `messageId` in the answer names the refused message.
+
+Before 0.18.2 such a message could still be sent and stayed charged, so retry it only with the same
+`client_ref` when you cannot be sure which version your provider runs.
 </Accordion>
 
 <Accordion title="400 — Unknown argument: custom-tlvs">

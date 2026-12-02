@@ -82,10 +82,23 @@ What counts as the same send is your **account** plus the reference, whichever l
 customers may use the same reference without colliding. The reference is remembered for 24 hours
 (`smsg.restapi.client.ref.window.hours` on the gateway). A send that was **refused** — `400`, `402`,
 `403`, `429`, `503` — frees its reference, so the corrected request may reuse it. Two identical
-requests in flight at once resolve to one message. The one gap: on a gateway cluster, a repeat that
-reaches a **different** node within the few hundred milliseconds between the first send being
-accepted and its call record being written becomes a second message; retry after a second, not
-immediately.
+requests in flight at once resolve to one message.
+
+From 0.18.2 **a reference never produces a second copy**:
+
+| A send with a `client_ref` when | Answer | Then |
+| :--- | :--- | :--- |
+| A first send with the same reference is still being handed on after 6.5 seconds | `503`, code `DB_UNAVAILABLE`, `Retry-After: 5` | Retry with the same reference. Once the first send has finished, the retry gets its answer: `duplicate: true` with its `messageId`, or a fresh send if the first was refused |
+| The gateway cannot check the reference, because its database is not answering | `503`, code `DB_UNAVAILABLE`, `Retry-After: 5` | Retry with the same reference after the delay. While the database is down, every send carrying a `client_ref` is refused this way; a send without one is unaffected |
+
+Nothing is rated or charged for either. Before 0.18.2 both cases sent a second copy, and on a gateway
+cluster a repeat reaching another node in the moment before the first send was recorded could too.
+
+**A `503` with code `OUTCOME_UNKNOWN` frees the reference as well.** From 0.18.2 it means the hand-off
+of the message was not confirmed in time, so the gateway refused it, gave the charge back and will not
+send it; the `messageId` it carries names that message. A retry, with or without the same reference,
+is a new message. Before 0.18.2 the message could still be sent and stayed charged, so the only safe
+retry was one with the same reference.
 
 An empty reference, a control character or anything over 64 characters is a `400` naming
 `client-ref`. A number is accepted as its text. Entries in [`/secure/sendbatch`](/reference/api/sendbatch)
@@ -120,6 +133,8 @@ passed to the carrier unchanged, so it chooses how the body is encoded, not mere
 | 412 | `Got unparseable json data: <body>` | Body empty, not JSON, or a bare array rather than an object. |
 | 400 | `Argument client-ref has an invalid value: <value>.` | Empty, over 64 characters, or not printable. |
 | 500 | `Cannot send message` | Accepted and could not be queued. **Any charge is reversed.** Safe to retry with the same `client_ref`. |
+| 503 | code `DB_UNAVAILABLE` | The gateway's database is not keeping up, or (from 0.18.2) the send carries a `client_ref` that could not be checked or whose first send is still in flight. Carries `Retry-After: 5`. Nothing was charged. Retry with the same `client_ref`. |
+| 503 | code `OUTCOME_UNKNOWN`, with `data.messageId` | The hand-off of the message was not confirmed in time; carries `Retry-After: 5`. From 0.18.2 it is refused, refunded and never sent, and its `client_ref` is freed: retry. Before 0.18.2 it could still be sent, and only a retry with the same `client_ref` was safe. |
 
 The shared errors — `401`, `403 Authentication failure`, `415`, `429` — are on
 [API errors](/reference/api/errors).

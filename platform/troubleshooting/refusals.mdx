@@ -26,6 +26,10 @@ request that produced them.
 | `creditPending` | From 0.17.2. A funded account's credit was not confirmed within the wait limit | `0x58` (`conf.status.creditPending`) / `503` `CREDIT_PENDING` | Nothing for the customer: a resend goes through. Look at the database — see [below](#credit-not-confirmed-in-time) |
 | `creditQueueFull` | From 0.17.2. Too many of the account's messages were already waiting for their credit | `0x14` / `503`, as a full queue | The same cause as `creditPending`, at volume |
 | `queueFull` | The router queue was at its limit | `0x14` / `503` | Find why the queue is not draining — usually a vendor |
+| `outcomeUnknown` | The hand-off to the broker was not confirmed in time (Kafka backbone). From 0.18.2 refused, refunded at once and never sent; before, the charge was kept and the message could still be sent | `0x14`, no message id / `503` `OUTCOME_UNKNOWN` | Nothing for the customer: a resend goes through. Look at the broker's disk |
+| `answerUndelivered` | From 0.18.2. The broker took the message, but the SMPP session closed before its OK could be sent. Not sent and refunded, unless it had already been sent | nothing: the session had closed | Nothing: the client resends after it reconnects |
+| `clientRefUnchecked` | From 0.18.2. A send with a `client_ref` whose reference the database could not check | `503` `DB_UNAVAILABLE`, `Retry-After: 5` | Nothing for the customer: a resend with the same reference goes through. Look at the database |
+| `clientRefInFlight` | From 0.18.2. A repeat of a `client_ref` whose first send was still in flight after 6.5 seconds | `503` `DB_UNAVAILABLE`, `Retry-After: 5` | Nothing: the resend gets the first send's answer |
 | `filtered` | A filter refused it | varies | Read the filter |
 | `maxAttempts` | **Not a refusal.** Routing gave up | nothing at submit time | [Nothing is delivered](/platform/troubleshooting/nothing-is-delivered) |
 

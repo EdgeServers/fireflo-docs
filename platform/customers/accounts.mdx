@@ -84,8 +84,9 @@ row that both names a parent and resells, so an account either holds others or b
 one configuration poll (30 seconds by default), and nobody can sign in to the portal for it. Binds
 already open stay up until they drop.
 
-To stop one login rather than the whole account, disable that **login**. To stop spend, use the
-balance.
+To stop one login rather than the whole account, disable that **login**. From 0.18.1 that also ends
+the login's live SMPP sessions, on every node, within one configuration poll; before, a client already
+bound stayed connected until it unbound. To stop spend, use the balance.
 </Warning>
 
 To retire an account for good, **Archive** it at the foot of the Settings tab. Its logins are switched

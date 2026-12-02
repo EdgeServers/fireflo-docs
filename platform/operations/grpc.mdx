@@ -1,6 +1,6 @@
 ---
 title: "Running the gRPC API"
-description: "Turning on the gRPC port, putting it behind a proxy without getting the proxy banned, TLS on the port itself, the limits and the receipt feed's settings, and what to watch."
+description: "Turning on the gRPC port, putting it behind a proxy without getting the proxy banned, TLS on the port itself, the limits, the receipt feed's settings, the message-record stream for platforms, and what to watch."
 ---
 
 From **gateway 0.15.9** customers can send over gRPC as well as REST and SMPP, and collect delivery
@@ -52,8 +52,8 @@ loopback.
 grpcurl -plaintext 127.0.0.1:8090 list
 ```
 
-lists `fireflo.v1.AuthService`, `fireflo.v1.SendService` and `fireflo.v1.ReceiptService` (with
-reflection on). `/ops/health` carries a `grpc` block — `enabled`, `host`, `port` as bound, `tls`, the
+lists `fireflo.v1.AuthService`, `fireflo.v1.SendService`, `fireflo.v1.ReceiptService` and, from
+0.18.0, `fireflo.v1.CdrService` (with reflection on). `/ops/health` carries a `grpc` block — `enabled`, `host`, `port` as bound, `tls`, the
 live `sessions` on this node, open `streams`, and a `receipts` block for the feed.
 
 ## Behind a proxy
@@ -148,8 +148,9 @@ when the release's differs, then reloads fail2ban. See
 | Send streams per session | `smsg.grpc.session.max.sendstreams` | `16` | From 0.17.3. `SendStream`s one session holds open at once. The messages inside a stream are not counted; `smsg.grpc.stream.max.inflight` bounds those. Per session. |
 | Calls per connection | `smsg.grpc.connection.max.calls` | `1000` | From 0.17.3. Calls of any kind open at once on one connection, unary sends included. Per connection. |
 | Long-lived calls per address | `smsg.grpc.ip.max.streams` | `256` | From 0.17.3. `Subscribe`, `Pull` and `SendStream` calls open at once from one client address, all sessions and logins together. Per client address. |
+| Message-record streams per session | `smsg.grpc.session.max.cdrstreams` | `2` | From 0.18.0. `CdrService.Subscribe` streams one platform session holds open at once, on each node. Also counted in the calls per connection and the long-lived calls per address. See [Message records for a platform](#message-records-for-a-platform). |
 
-The five caps from 0.17.3 are gateway-wide settings read on each call, so a change needs no restart;
+The five caps from 0.17.3, and 0.18.0's cap on message-record streams, are gateway-wide settings read on each call, so a change needs no restart;
 `Login` and `PlatformLogin` are not counted. A call over a cap is closed at once with
 `RESOURCE_EXHAUSTED`, `ErrorDetail.code` `TOO_MANY_CALLS`, and holds nothing; a call that ends frees its
 place. They bound how many calls are held open, not how many messages are sent. Behind a proxy that is
@@ -202,6 +203,57 @@ or at a trusted proxy — unless the platform connects over loopback. Sends coun
 own rate ceiling; there is no platform-wide limit. A bad, stale or replayed signature is a bannable
 `surface=grpc` refusal naming `platform:<ref>`, and health's `grpc.sessions_platform` shows how many
 platform sessions a node holds. The capability is `grpc_platform`.
+
+### Message records for a platform
+
+From **gateway 0.18.0** a platform session can follow the message records of **every account the
+platform holds** over one stream, `CdrService.Subscribe`, however each message came in — SMPP, REST or
+gRPC. Each record is one message: who sent it, to whom, the price charged and how it ended. Final
+states that arrive later follow on the same stream, each with its account. **The message text and the
+vendor cost are never sent.** The capability is `grpc_cdr`; a login session that calls it is refused
+`PERMISSION_DENIED` (`PLATFORM_ONLY`). FireFlo OMNI uses it for its gateway traffic page.
+
+**It is not a queue.** Nothing is acknowledged and nothing is kept for the stream. Each batch carries
+two cursors; the platform stores them with the records and sends them back after a break, and the
+stream starts again where it stopped. A record may come twice, never not at all. A new stream without
+cursors starts at most `smsg.grpc.cdr.since.max.hours` back. A caught-up stream looks for new records
+every 2 seconds and sends an empty "still here" batch every 10 seconds, with a watermark: every record
+older than it has been sent. New accounts of the platform join an open stream within 30 seconds.
+
+**The stream keeps the gateway safe.** Each read covers at most one day of history and runs on the
+read-only database pool, never the one that stores messages, and only `smsg.grpc.cdr.reads.max` reads
+run at once on a node, whatever the number of streams and platforms. A read that is slow does not end
+the stream: the stream waits, reads less at a time, and speeds up again on its own. The log shows
+`grpc.cdr.read.slow` at WARN when this starts and `grpc.cdr.read.recovered` when it ends; meanwhile
+the heartbeats go on and the watermark stays where the records stopped, so a platform sees the stream
+as connected but behind. An open stream counts as use of its session, so the session does not idle
+out under it; `smsg.grpc.session.max.seconds` still ends it.
+
+All six keys are gateway-wide settings read on use, so a change needs no restart; a value of 0 or
+less means the default. None is in the settings registry yet: enter one by name (Gateway settings →
+Add a key) or in the configuration file. None needs setting.
+
+| Key | Scope | Default | What it limits |
+| :--- | :--- | :--- | :--- |
+| `smsg.grpc.cdr.poll.millis` | each stream | `2000` (100 to 60000) | How long a caught-up stream waits before it looks for new records again. The heartbeat goes every 10 seconds whatever this is |
+| `smsg.grpc.cdr.batch.max` | each batch | `500` (at most 1000) | The most messages, and the most final states, in one batch. A platform may ask for fewer, not more |
+| `smsg.grpc.cdr.since.max.hours` | each new stream | `48` (at most 744) | How far back a stream with no cursor may start; also where it starts when the platform names no time |
+| `smsg.grpc.cdr.read.timeout.millis` | each database statement of a read | `2000` (100 to 30000) | How long one statement may run before the database stops it. The stream then waits and reads less at a time |
+| `smsg.grpc.cdr.reads.max` | each gateway node, all streams and platforms together | `2` (at most 16) | How many record reads run at once; the others wait their turn. Keep it below the read-only pool's size, 4 |
+| `smsg.grpc.session.max.cdrstreams` | each session, on each node | `2` | How many record streams one session may hold open. Over it: `RESOURCE_EXHAUSTED` (`TOO_MANY_CALLS`) |
+
+| Refusal | gRPC code | `ErrorDetail.code` |
+| :--- | :--- | :--- |
+| A login session, not a platform session | `PERMISSION_DENIED` | `PLATFORM_ONLY` |
+| A cursor this gateway did not issue | `INVALID_ARGUMENT` | `BAD_CURSOR`, with `field` |
+| A `since` that is not an RFC 3339 time | `INVALID_ARGUMENT` | `BAD_REQUEST`, with `field` |
+| A gateway without a database | `FAILED_PRECONDITION` | `NO_DATABASE` |
+| Too many streams on the session, the connection or the address | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` |
+| The database not answering at all — not merely slow — also mid-stream | `UNAVAILABLE` | `DB_UNAVAILABLE`, retry after 5 s |
+| The gateway stopping | `UNAVAILABLE` | `SHUTTING_DOWN` |
+
+A stream that ends for any of the last three is resumed from the stored cursors; nothing is lost.
+Final states recorded before schema 1.102.0 carry no account and are not on the stream.
 
 ## Metrics
 

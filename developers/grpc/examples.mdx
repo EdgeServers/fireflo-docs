@@ -118,7 +118,7 @@ try:
 except grpc.RpcError as e:
     d = error_detail(e)
     if d and d.code == "OUTCOME_UNKNOWN":
-        pass  # may have gone: retry ONLY with the same client_ref
+        pass  # refused (never sent from 0.18.2): retry with the same client_ref
     elif d and d.HasField("retry_after_seconds"):
         pass  # wait d.retry_after_seconds, then retry
     else:
@@ -259,9 +259,9 @@ public final class FireFloClient {
 }
 ```
 
-On a `StatusRuntimeException` from `sendOne`, read `errorDetail(e)`: for `OUTCOME_UNKNOWN` retry only
-with the same `clientRef`; when `d.hasRetryAfterSeconds()`, wait that long and retry; otherwise fix the
-request.
+On a `StatusRuntimeException` from `sendOne`, read `errorDetail(e)`: for `OUTCOME_UNKNOWN` retry with
+the same `clientRef` (from 0.18.2 the first was refused and is never sent); when
+`d.hasRetryAfterSeconds()`, wait that long and retry; otherwise fix the request.
 
 ### SendStream
 
@@ -407,7 +407,7 @@ func main() {
 	})
 	if err != nil {
 		if d := errorDetail(err); d != nil && d.Code == "OUTCOME_UNKNOWN" {
-			// may have gone: retry ONLY with the same ClientRef
+			// refused (never sent from 0.18.2): retry with the same ClientRef
 		}
 		log.Fatal(err)
 	}

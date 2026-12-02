@@ -154,6 +154,44 @@ queue: for those, any account listed under `queueFull` in the same window is a c
 **Say that nothing was charged.** A customer told about a refusal code assumes the refused messages
 were billed; none were.
 
+## 0.18.2: a refusal is never sent, and a reference never sent twice
+
+**Who:** on the Kafka backbone, customers whose submits were refused because the broker did not confirm
+the hand-off in time; and, on any install, customers who send with a `client_ref`. Charges change only
+in the customer's favour: refused messages that used to be sent and charged are now neither.
+
+| | Up to 0.18.1 | From 0.18.2 |
+| :--- | :--- | :--- |
+| SMPP answer when the hand-off is not confirmed | `0x14` **with** a message id; the charge kept, and the message could still be sent | `0x14` with no message id; the charge and units given back at once; never sent |
+| REST and gRPC answer for the same | `503` `OUTCOME_UNKNOWN` / `UNKNOWN`, with the id; charge kept; the `client_ref` held | the same answer; refunded at once, never sent, the `client_ref` freed so a retry is a new message |
+| A send with a `client_ref` the database cannot check | sent, possibly a second time | `503` `DB_UNAVAILABLE`, `Retry-After: 5`; nothing charged |
+| A repeat while the first send with the reference is still in flight | sent as a second copy | after 6.5 seconds, `503` `DB_UNAVAILABLE`, `Retry-After: 5`; the next retry gets the first send's answer |
+
+**The number, the direction, the date:** from the day you update, no duplicate sends after a refusal,
+and no charge for one. Customers sending with a `client_ref` see a retryable `503` where a slow or
+unavailable database used to let a second copy through — and **while the gateway's database is down,
+every send that carries a `client_ref` is refused**, retryably; sends without one are unaffected.
+
+What each kind of customer needs to do:
+
+- **SMPP customers** need nothing: a client that resends on `0x14` was already right, and now its resend
+  is never a duplicate.
+- **REST, gRPC and platform clients that send a `client_ref`** must retry a `503` `DB_UNAVAILABLE` after
+  its `Retry-After`, with the same reference. A client that retries any `503` needs nothing.
+
+The candidates — accounts with these refusals in the last 30 days:
+
+```sql
+SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
+  FROM cdr_rejected
+ WHERE reason IN ('outcomeUnknown', 'answerUndelivered', 'clientRefUnchecked', 'clientRefInFlight')
+   AND rejected_at >= now() - interval '30 days'
+ GROUP BY account_id, reason
+ ORDER BY refused DESC;
+```
+
+**Say that nothing was charged.** Every one of these refusals was refunded or never charged.
+
 ## Two sentences that must not be softened
 
 Whatever else is rewritten to suit your platform's voice, these survive intact:
