@@ -109,6 +109,8 @@ son permanentes: no reintente ninguno.
 | 503 | código `UNITS_PENDING` | Las unidades de un login de unidades están retenidas por otro nodo de la pasarela por un momento. Lleva `Retry-After: 5`. No se cobró nada. |
 | 503 | código `CREDIT_PENDING` | Desde 0.17.2. La cuenta tiene fondos, pero su saldo no se confirmó en 5 segundos; normalmente la base de datos de la pasarela iba lenta o no respondía. Lleva `Retry-After: 2`. No se cobró nada. Antes de 0.17.2 este caso respondía como una cola llena. |
 | 503 | un mensaje de cola llena, sin `code` | La cola de la pasarela está en su límite o (desde 0.17.2) demasiados mensajes de la cuenta esperan ya su saldo. No se cobró nada, o el cargo se revirtió. |
+| 503 | código `DB_UNAVAILABLE` | La base de datos de la pasarela no da abasto o (desde 0.18.2) un envío que lleva un `client_ref` no pudo comprobar la referencia, o un primer envío con ella sigue en curso. Lleva `Retry-After: 5`. No se cobró nada. |
+| 503 | código `OUTCOME_UNKNOWN`, con `data.messageId` | La entrega interna del mensaje no se confirmó a tiempo. Lleva `Retry-After: 5`. Desde 0.18.2 el mensaje se rechaza, su cargo se devuelve en el acto y nunca se envía; su `client_ref` queda libre. Antes de 0.18.2 aún podía enviarse y seguía cobrado. |
 
 <Warning>
 **No hay `Retry-After` en un `429`.** Aplique backoff propio: exponencial, con jitter. Un
@@ -126,6 +128,8 @@ reintento con intervalo fijo desde muchos workers se resincroniza en la siguient
 | 500 | **Sí**, una o dos veces | El cargo se revirtió, así que un reintento no es un doble cargo. |
 | 503 con código `UNITS_PENDING` | **Sí**, tras `Retry-After` | Las unidades vuelven en cuestión de segundos. |
 | 503 con código `CREDIT_PENDING` | **Sí**, tras `Retry-After` | El saldo se confirma en cuanto la base de datos responde. |
+| 503 con código `DB_UNAVAILABLE` | **Sí**, tras `Retry-After`, con el mismo `client_ref` | Desde 0.18.2, un reintento con la referencia recibe la respuesta del primer envío cuando este ha terminado, y nunca se envía dos veces. |
+| 503 con código `OUTCOME_UNKNOWN` | **Sí**, tras `Retry-After` | Desde 0.18.2 el mensaje se rechazó y se reembolsó y no se enviará. En pasarelas anteriores, reintente solo con el mismo `client_ref`. |
 | 503 con otro `code`, o un mensaje de cola llena | **Sí**, con backoff | Propio de la pasarela; se resuelve cuando la pasarela se vacía. |
 | 502, 504, o un 503 sin cuerpo JSON de FireFlo | **Sí** | No provienen de la pasarela, sino de un proxy delante. |
 

@@ -1,6 +1,6 @@
 ---
 title: "Ejecutar la API gRPC"
-description: "Activar el puerto gRPC, ponerlo detrás de un proxy sin que el proxy acabe baneado, TLS en el propio puerto, los límites y los ajustes del feed de acuses, y qué vigilar."
+description: "Activar el puerto gRPC, ponerlo detrás de un proxy sin que el proxy acabe baneado, TLS en el propio puerto, los límites, los ajustes del feed de acuses, el stream de registros de mensajes para plataformas, y qué vigilar."
 ---
 
 A partir de la **pasarela 0.15.9** los clientes pueden enviar por gRPC además de por REST y SMPP, y
@@ -52,8 +52,8 @@ loopback.
 grpcurl -plaintext 127.0.0.1:8090 list
 ```
 
-lista `fireflo.v1.AuthService`, `fireflo.v1.SendService` y `fireflo.v1.ReceiptService` (con la
-reflexión activada). `/ops/health` lleva un bloque `grpc`: `enabled`, `host`, `port` tal como quedó
+lista `fireflo.v1.AuthService`, `fireflo.v1.SendService`, `fireflo.v1.ReceiptService` y, desde
+0.18.0, `fireflo.v1.CdrService` (con la reflexión activada). `/ops/health` lleva un bloque `grpc`: `enabled`, `host`, `port` tal como quedó
 ligado, `tls`, las `sessions` vivas en este nodo, los `streams` abiertos, y un bloque `receipts` para
 el feed.
 
@@ -150,9 +150,10 @@ instalada cuando el de la release es distinto, y luego recarga fail2ban. Consult
 | Streams de envío por sesión | `smsg.grpc.session.max.sendstreams` | `16` | Desde 0.17.3. `SendStream`s que una sesión mantiene abiertos a la vez. Los mensajes dentro de un stream no cuentan; esos los limita `smsg.grpc.stream.max.inflight`. Por sesión. |
 | Llamadas por conexión | `smsg.grpc.connection.max.calls` | `1000` | Desde 0.17.3. Llamadas de cualquier tipo abiertas a la vez en una conexión, incluidos los envíos unarios. Por conexión. |
 | Llamadas de larga duración por dirección | `smsg.grpc.ip.max.streams` | `256` | Desde 0.17.3. Llamadas `Subscribe`, `Pull` y `SendStream` abiertas a la vez desde una dirección de cliente, todas las sesiones y logins juntos. Por dirección de cliente. |
+| Streams de registros de mensajes por sesión | `smsg.grpc.session.max.cdrstreams` | `2` | Desde 0.18.0. Streams `CdrService.Subscribe` que una sesión de plataforma mantiene abiertos a la vez, en cada nodo. También cuentan en las llamadas por conexión y en las llamadas de larga duración por dirección. Consulte [Registros de mensajes para una plataforma](#registros-de-mensajes-para-una-plataforma). |
 
-Los cinco límites de 0.17.3 son ajustes de toda la pasarela que se leen en cada llamada, así que un
-cambio no necesita reinicio; `Login` y `PlatformLogin` no cuentan. Una llamada por encima de un límite
+Los cinco límites de 0.17.3, y el límite de 0.18.0 sobre los streams de registros de mensajes, son
+ajustes de toda la pasarela que se leen en cada llamada, así que un cambio no necesita reinicio; `Login` y `PlatformLogin` no cuentan. Una llamada por encima de un límite
 se cierra al instante con `RESOURCE_EXHAUSTED`, `ErrorDetail.code` `TOO_MANY_CALLS`, y no retiene
 nada; una llamada que termina libera su lugar. Limitan cuántas llamadas se mantienen abiertas, no
 cuántos mensajes se envían. Detrás de un proxy que no es de confianza, cada llamante tiene la dirección
@@ -207,6 +208,62 @@ loopback. Los envíos cuentan contra el límite de velocidad de cada cuenta; no 
 plataforma. Una firma incorrecta, caducada o repetida es un rechazo `surface=grpc` sancionable que
 nombra `platform:<ref>`, y `grpc.sessions_platform` en health muestra cuántas sesiones de plataforma
 tiene un nodo. La capacidad es `grpc_platform`.
+
+### Registros de mensajes para una plataforma
+
+Desde **el gateway 0.18.0** una sesión de plataforma puede seguir los registros de mensajes de
+**todas las cuentas que tiene la plataforma** por un solo stream, `CdrService.Subscribe`, llegue cada
+mensaje por donde llegue: SMPP, REST o gRPC. Cada registro es un mensaje: quién lo envió, a quién, el
+precio cobrado y cómo terminó. Los estados finales que llegan más tarde siguen por el mismo stream,
+cada uno con su cuenta. **El texto del mensaje y el coste del vendor nunca se envían.** La capacidad
+es `grpc_cdr`; una sesión de login que lo llama recibe `PERMISSION_DENIED` (`PLATFORM_ONLY`). FireFlo
+OMNI lo usa para su página de tráfico de la pasarela.
+
+**No es una cola.** Nada se confirma y nada se guarda para el stream. Cada lote lleva dos cursores; la
+plataforma los guarda con los registros y los devuelve tras una interrupción, y el stream vuelve a
+empezar donde se detuvo. Un registro puede llegar dos veces, nunca ninguna. Un stream nuevo sin
+cursores empieza como mucho `smsg.grpc.cdr.since.max.hours` atrás. Un stream al día busca registros
+nuevos cada 2 segundos y envía un lote vacío de "sigo aquí" cada 10 segundos, con una marca de agua:
+todo registro anterior a ella ya se ha enviado. Las cuentas nuevas de la plataforma se unen a un
+stream abierto en 30 segundos.
+
+**El stream mantiene a salvo la pasarela.** Cada lectura cubre como mucho un día de historial y va
+por el pool de base de datos de solo lectura, nunca por el que guarda los mensajes, y en un nodo solo
+se ejecutan a la vez `smsg.grpc.cdr.reads.max` lecturas, sea cual sea el número de streams y de
+plataformas. Una lectura lenta no termina el stream: el stream espera, lee menos cada vez y vuelve a
+acelerar por sí solo. El log muestra `grpc.cdr.read.slow` en WARN cuando esto empieza y
+`grpc.cdr.read.recovered` cuando termina; mientras tanto los heartbeats continúan y la marca de agua
+se queda donde se detuvieron los registros, así que una plataforma ve el stream conectado pero
+retrasado. Un stream abierto cuenta como uso de su sesión, así que la sesión no caduca por
+inactividad bajo él; `smsg.grpc.session.max.seconds` sigue terminándola.
+
+Las seis claves son ajustes de toda la pasarela que se leen al usarse, así que un cambio no necesita
+reinicio; un valor de 0 o menos significa el valor por defecto. Ninguna está todavía en el registro de
+ajustes: introduzca una por nombre (Ajustes del gateway → Añadir una clave) o en el archivo de
+configuración. Ninguna necesita ajustarse.
+
+| Clave | Ámbito | Por defecto | Qué limita |
+| :--- | :--- | :--- | :--- |
+| `smsg.grpc.cdr.poll.millis` | cada stream | `2000` (de 100 a 60000) | Cuánto espera un stream al día antes de volver a buscar registros nuevos. El heartbeat sale cada 10 segundos sea cual sea este valor |
+| `smsg.grpc.cdr.batch.max` | cada lote | `500` (como mucho 1000) | El máximo de mensajes, y el máximo de estados finales, en un lote. Una plataforma puede pedir menos, no más |
+| `smsg.grpc.cdr.since.max.hours` | cada stream nuevo | `48` (como mucho 744) | Hasta dónde atrás puede empezar un stream sin cursor; también dónde empieza cuando la plataforma no indica una hora |
+| `smsg.grpc.cdr.read.timeout.millis` | cada sentencia de base de datos de una lectura | `2000` (de 100 a 30000) | Cuánto puede durar una sentencia antes de que la base de datos la detenga. El stream entonces espera y lee menos cada vez |
+| `smsg.grpc.cdr.reads.max` | cada nodo de la pasarela, todos los streams y plataformas juntos | `2` (como mucho 16) | Cuántas lecturas de registros se ejecutan a la vez; las demás esperan su turno. Manténgalo por debajo del tamaño del pool de solo lectura, 4 |
+| `smsg.grpc.session.max.cdrstreams` | cada sesión, en cada nodo | `2` | Cuántos streams de registros puede mantener abiertos una sesión. Por encima: `RESOURCE_EXHAUSTED` (`TOO_MANY_CALLS`) |
+
+| Rechazo | Código gRPC | `ErrorDetail.code` |
+| :--- | :--- | :--- |
+| Una sesión de login, no una sesión de plataforma | `PERMISSION_DENIED` | `PLATFORM_ONLY` |
+| Un cursor que esta pasarela no emitió | `INVALID_ARGUMENT` | `BAD_CURSOR`, con `field` |
+| Un `since` que no es una hora RFC 3339 | `INVALID_ARGUMENT` | `BAD_REQUEST`, con `field` |
+| Una pasarela sin base de datos | `FAILED_PRECONDITION` | `NO_DATABASE` |
+| Demasiados streams en la sesión, la conexión o la dirección | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` |
+| La base de datos sin responder en absoluto —no solo lenta—, también a mitad del stream | `UNAVAILABLE` | `DB_UNAVAILABLE`, reintentar tras 5 s |
+| La pasarela deteniéndose | `UNAVAILABLE` | `SHUTTING_DOWN` |
+
+Un stream que termina por cualquiera de los tres últimos se reanuda desde los cursores guardados; no se
+pierde nada. Los estados finales registrados antes del esquema 1.102.0 no llevan cuenta y no están en
+el stream.
 
 ## Métricas
 

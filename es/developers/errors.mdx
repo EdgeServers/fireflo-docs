@@ -29,7 +29,7 @@ que su cliente debería *hacer*.
 | `415` | **Nunca** | Corrija la cabecera `Accept`. |
 | `429` | **Sí**, con backoff | Transitorio por definición. |
 | `500` | **Sí**, una o dos veces | El cargo se revirtió: véase más abajo. |
-| `503` con un `code` | **Sí**, tras `Retry-After` | Propios de la pasarela: `CREDIT_PENDING` (desde 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `SHUTTING_DOWN` y otros. No se cobró nada. |
+| `503` con un `code` | **Sí**, tras `Retry-After` | Propios de la pasarela: `CREDIT_PENDING` (desde 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `DB_UNAVAILABLE`, `OUTCOME_UNKNOWN`, `SHUTTING_DOWN` y otros. No se cobró nada. Mantenga el mismo `client_ref` en el reintento. |
 | `503` con solo un `message` | **Sí**, con backoff | También propio de la pasarela: una cola llena o (desde 0.17.2) demasiados mensajes suyos esperando ya saldo. No se cobró nada. |
 | `502`, `504`, o un `503` sin cuerpo JSON de FireFlo | **Sí** | No provienen de la pasarela, sino de un proxy delante. |
 
@@ -102,6 +102,28 @@ momento.
 
 **Ese es transitorio: reinténtelo tras la espera indicada.** Un `402` es distinto: el saldo no cubre
 el mensaje, y reintentar no puede cambiarlo.
+</Accordion>
+
+<Accordion title="503 DB_UNAVAILABLE en un envío con client_ref">
+Desde 0.18.2, un envío que lleva un `client_ref` nunca se envía dos veces. Cuando la pasarela no
+puede comprobar si la referencia ya se usó —su base de datos no responde— o un primer envío con la
+misma referencia sigue entregándose tras 6,5 segundos, el envío se rechaza con `503`, código
+`DB_UNAVAILABLE` y `Retry-After: 5`. No se cobró nada.
+
+**Reintente con la misma referencia tras la espera.** Cuando el primer envío ha terminado, el
+reintento recibe `200` con su `messageId` y `duplicate: true`, o se envía de nuevo si el primero se
+rechazó. Mientras la base de datos de la pasarela está caída, todo envío que lleva un `client_ref`
+se rechaza así; uno sin referencia, no.
+</Accordion>
+
+<Accordion title="503 OUTCOME_UNKNOWN">
+La pasarela no pudo confirmar a tiempo la entrega interna de su mensaje. Desde 0.18.2 se rechazó: el
+cargo se devuelve en el acto, no se enviará y su `client_ref` vuelve a quedar libre, así que **un
+reintento es seguro** y es un mensaje nuevo. El `messageId` de la respuesta nombra el mensaje
+rechazado.
+
+Antes de 0.18.2 un mensaje así aún podía enviarse y seguía cobrado, así que reinténtelo solo con el
+mismo `client_ref` cuando no pueda estar seguro de qué versión usa su proveedor.
 </Accordion>
 
 <Accordion title="400 — Unknown argument: custom-tlvs">

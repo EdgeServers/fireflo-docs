@@ -89,6 +89,34 @@ Un login de unidades no es su cuenta padre en la API de autoservicio.
   la lista de lotes responden `403` con el código `UNITS_LOGIN`. Esas cosas pertenecen a la cuenta que
   paga.
 
+## Dónde puede enviar
+
+Desde **0.18.1** las propias reglas de tarifa de una cuenta de unidades dicen dónde puede enviar.
+Nunca le ponen precio —eso lo hace la tarifa de su cuenta padre— y hasta 0.18.1 se ignoraban. Ahora:
+
+- **Una cuenta de unidades sin ninguna regla de tarifa propia** puede enviar a cualquier destino al
+  que la tarifa de su cuenta padre ponga precio, como antes.
+- **Una cuenta de unidades con alguna regla de tarifa propia** solo puede enviar donde una de esas
+  reglas coincida con el producto y el destino del mensaje. Los importes de las reglas no se usan.
+- **Todo lo demás se rechaza en el envío**, antes de cobrar nada o tomar ninguna unidad, con la
+  respuesta que recibe un cliente directo fuera de su propia tarifa: SMPP `0x418`, REST `UNRATED`,
+  gRPC `PERMISSION_DENIED` con `UNRATED`, registrado como sin tarifa. Esto vale sea cual sea la tarifa
+  de la cuenta padre y diga lo que diga `smsg.rating.unrated.refuse`.
+
+Así es como una plataforma mantiene al cliente de un revendedor en los países que tiene permitidos:
+FireFlo OMNI escribe una regla por país permitido en la cuenta de unidades, y una tarifa vacía quita la
+restricción. Una cotización de precio para la cuenta de unidades, y el probador de mensajes del panel
+de control, no muestran precio donde no puede enviar.
+
+<Warning>
+**Una regla de tarifa puesta a mano en una cuenta de unidades se ignoraba hasta 0.18.1 y la restringe
+tras la actualización.** Busque reglas así antes de actualizar, y quite cualquiera que no se pusiera
+como restricción.
+</Warning>
+
+Un país cuyos números están dentro del prefijo de otro país —Canadá dentro de `+1`— se deja pasar
+cuando solo está permitido el país más amplio, porque una regla de tarifa no puede decir "no".
+
 ## A qué velocidad puede enviar
 
 Una cuenta de unidades puede tener un límite de velocidad propio, además del de su cuenta padre. Lo

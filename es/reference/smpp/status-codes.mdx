@@ -11,8 +11,8 @@ Estados que FireFlo devuelve en `submit_sm_resp` más allá del conjunto estánd
 | `0x402` | `STATUS_INSUFFICIENT_CREDIT` | La cuenta tiene crédito insuficiente. Saldo prepago agotado, o alcanzado un límite de crédito pospago. |
 | `0x403` | `STATUS_NO_UNITS` | Desde 0.16.0. A un login de una [cuenta de unidades](/platform/billing/units-accounts) no le quedan unidades de su producto. No se cobró nada. El valor por defecto de `conf.status.noUnits`, configurable por listener. |
 | `0x40F` | `STATUS_INVALID_PRODUCT` | Rechazado en **bind**, no al enviar: el producto resuelto está en blanco, o no nombra ninguna fila habilitada en `app_product`. Solo cuando `conf.product.required` está activo. |
-| `0x418` | `STATUS_NO_RATE` | El mensaje no coincidió con ninguna regla de tarifa de venta. Solo cuando `smsg.rating.unrated.refuse` está activo; de lo contrario se acepta y no se cobra nada. |
-| `0x14` | `ESME_RMSGQFUL` | La cola del router o la cola entrante de este listener está en su límite (solo cuando `smsg.queue.capacity` o `inQueue.capacity` está establecido; ambos predeterminan a sin límite). Desde 0.17.2, también demasiados mensajes de la cuenta esperando ya su crédito (`creditQueueFull`: 10 000 por cuenta, 100 000 por pasarela). No se cobró nada. |
+| `0x418` | `STATUS_NO_RATE` | El mensaje no coincidió con ninguna regla de tarifa de venta. Solo cuando `smsg.rating.unrated.refuse` está activo; de lo contrario se acepta y no se cobra nada. Desde 0.18.1, también un login de una [cuenta de unidades](/platform/billing/units-accounts#dónde-puede-enviar) con reglas de tarifa propias, que envía donde ninguna de ellas coincide, diga lo que diga esa clave. No se cobró nada ni se tomó ninguna unidad. |
+| `0x14` | `ESME_RMSGQFUL` | La cola del router o la cola entrante de este listener está en su límite (solo cuando `smsg.queue.capacity` o `inQueue.capacity` está establecido; ambos predeterminan a sin límite). Desde 0.17.2, también demasiados mensajes de la cuenta esperando ya su crédito (`creditQueueFull`: 10 000 por cuenta, 100 000 por pasarela). Desde 0.18.2, en el backbone Kafka, también un envío cuyo traspaso al broker no se confirmó a tiempo (`outcomeUnknown`): respondido sin id de mensaje, con su cargo y sus unidades devueltos en el acto, y nunca enviado. Antes de 0.18.2 esa respuesta llevaba un id de mensaje, mantenía el cargo, y el mensaje aún podía enviarse. No se cobró nada. |
 | `0x58` | `ESME_RTHROTTLED` | Por encima de un techo de mensajes por segundo, del login o de la cuenta. Desde 0.17.2, también una cuenta con fondos cuyo crédito no se confirmó dentro del límite de espera (`creditPending`, consulta [Crédito prepago](/platform/billing/prepaid-credit#en-espera-de-crédito)). No se cobró nada. El caso del crédito es el valor por defecto de `conf.status.creditPending`, configurable por listener; antes de 0.17.2 respondía `0x14`. |
 
 ## Qué es deliberadamente no cada uno
@@ -37,6 +37,12 @@ login de unidades, `0x402` significa que se agotó el crédito de su cuenta **pa
 **`0x14` y `0x58` son señales de contrapresión bien educadas.** Un ESME que las respete retrocede y
 reenvía. Son los rechazos de aquí que un cliente *debería* reintentar: una cola llena, una cola de
 espera de crédito llena, un techo de tasa y el crédito no confirmado a tiempo se resuelven solos.
+
+**Desde 0.18.2 un envío rechazado nunca se envía, y ningún `submit_sm_resp` de rechazo lleva un id de mensaje.** Antes de 0.18.2
+un `0x14` por un traspaso que el broker no había confirmado llevaba el id de mensaje, y el mensaje aún
+podía salir, así que un cliente que lo reenviaba —como debe— podía enviarlo dos veces y pagar dos
+veces. En 0.18.2 un envío cuyo `submit_sm_resp` no pudo escribirse porque la sesión se había cerrado
+tampoco se envía, y su cargo se devuelve (`answerUndelivered`), salvo que ya hubiera salido.
 
 **`0x40F` lleva un código y dos líneas WARN distintas.** Producto en blanco versus nombre desconocido. El
 cliente solo ve el número, así que el log es donde se distinguen.

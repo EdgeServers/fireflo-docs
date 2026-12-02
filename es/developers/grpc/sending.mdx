@@ -124,12 +124,15 @@ la misma cuenta (por gRPC **o por REST**, sea cual sea el login que lo envió) s
 
 Un envío que fue **rechazado** libera su referencia, así que la petición corregida puede reutilizarla.
 Las reglas son las de REST, descritas por completo en
-[Reintentar con seguridad con `client_ref`](/reference/api/send#retrying-safely-with-client_ref),
-incluido el único hueco estrecho en un clúster de pasarelas.
+[Reintentar con seguridad con `client_ref`](/reference/api/send#retrying-safely-with-client_ref).
+Desde 0.18.2 una referencia nunca produce una segunda copia: un envío cuya referencia no se puede
+comprobar, o cuyo primer envío sigue en curso tras 6,5 segundos, se rechaza con `UNAVAILABLE` y
+`DB_UNAVAILABLE` y un retardo de reintento de 5 segundos; reinténtelo con el mismo `client_ref`.
 
-Esto importa sobre todo para una respuesta en particular: `UNKNOWN` con `OUTCOME_UNKNOWN`, donde el
-mensaje puede estar en camino. **Reinténtela solo con el mismo `client_ref`.** Consulte
-[Errores y códigos de estado](/developers/grpc/errors#outcome_unknown-retry-only-with-client_ref).
+`UNKNOWN` con `OUTCOME_UNKNOWN` también libera la referencia: desde 0.18.2 ese mensaje se rechazó, se
+reembolsó y no se enviará, así que un reintento es un mensaje nuevo. En pasarelas anteriores aún podía
+estar en camino, y solo era seguro un reintento con el mismo `client_ref`. Consulte
+[Errores y códigos de estado](/developers/grpc/errors#outcome_unknown-rechazado-y-seguro-de-reintentar).
 
 ## `SendStream`: muchos mensajes en un solo stream
 

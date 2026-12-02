@@ -118,7 +118,7 @@ try:
 except grpc.RpcError as e:
     d = error_detail(e)
     if d and d.code == "OUTCOME_UNKNOWN":
-        pass  # puede haber salido: reintente SOLO con el mismo client_ref
+        pass  # rechazado (nunca enviado desde 0.18.2): reintente con el mismo client_ref
     elif d and d.HasField("retry_after_seconds"):
         pass  # espere d.retry_after_seconds y luego reintente
     else:
@@ -260,8 +260,8 @@ public final class FireFloClient {
 ```
 
 Ante una `StatusRuntimeException` de `sendOne`, lea `errorDetail(e)`: para `OUTCOME_UNKNOWN`,
-reintente solo con el mismo `clientRef`; cuando `d.hasRetryAfterSeconds()`, espere ese tiempo y
-reintente; en otro caso, corrija la petición.
+reintente con el mismo `clientRef` (desde 0.18.2 el primero se rechazó y nunca se envía); cuando
+`d.hasRetryAfterSeconds()`, espere ese tiempo y reintente; en otro caso, corrija la petición.
 
 ### SendStream
 
@@ -408,7 +408,7 @@ func main() {
 	})
 	if err != nil {
 		if d := errorDetail(err); d != nil && d.Code == "OUTCOME_UNKNOWN" {
-			// puede haber salido: reintente SOLO con el mismo ClientRef
+			// rechazado (nunca enviado desde 0.18.2): reintente con el mismo ClientRef
 		}
 		log.Fatal(err)
 	}

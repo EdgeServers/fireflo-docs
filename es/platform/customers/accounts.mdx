@@ -85,8 +85,10 @@ cuenta o bien tiene otras o pertenece a una.
 sondeo de configuración (30 segundos por defecto), y nadie puede iniciar sesión en el portal por ella.
 Los binds ya abiertos siguen activos hasta que se caen.
 
-Para detener un login en lugar de toda la cuenta, desactive ese **login**. Para detener el gasto, use
-el saldo.
+Para detener un login en lugar de toda la cuenta, desactive ese **login**. Desde 0.18.1 eso también
+cierra las sesiones SMPP vivas del login, en todos los nodos, en un sondeo de configuración; antes, un
+cliente que ya tenía bind seguía conectado hasta que deshacía el bind. Para detener el gasto, use el
+saldo.
 </Warning>
 
 Para retirar una cuenta para siempre, use **Archive** al pie de la pestaña Settings. Sus logins se

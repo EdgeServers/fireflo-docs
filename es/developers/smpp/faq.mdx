@@ -37,6 +37,22 @@ No responda abriendo más sesiones. El límite es por cuenta, no por sesión, as
 huecos de conexión y no cambia nada.
 </Accordion>
 
+<Accordion title="He recibido ESME_RMSGQFUL (20); ¿es seguro reenviar?">
+Sí. `0x14` significa que la pasarela no pudo tomar el mensaje en ese momento: una cola llena,
+demasiados mensajes suyos esperando saldo o, desde la pasarela 0.18.2, una entrega interna en la
+pasarela que no se confirmó a tiempo. No se cobró nada y el mensaje no se enviará, así que reenvíelo
+tras una pausa.
+
+Desde 0.18.2 ningún rechazo lleva un id de mensaje. En pasarelas anteriores, un `0x14` por una
+entrega interna no confirmada podía llevarlo, y ese mensaje aún podía enviarse, así que un reenvío
+podía llegar dos veces.
+
+Lo mismo vale si su sesión se cierra antes de que lea un `submit_sm_resp`: desde 0.18.2, un mensaje
+cuya respuesta no pudo llegarle no se envía ni se cobra, salvo que ya hubiera salido. Reenviarlo
+después de reconectar suele ser lo correcto; en el raro caso de que ya hubiera salido, el teléfono
+lo recibe dos veces.
+</Accordion>
+
 <Accordion title="Mi bind se rechaza pero las credenciales son correctas">
 Normalmente es un límite, y a menudo obra suya: **una sesión obsoleta que aún contaba contra su
 tope por usuario**.

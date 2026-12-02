@@ -1,6 +1,6 @@
 ---
 title: "Errores y códigos de estado"
-description: "Cada rechazo como estado REST, código gRPC y código de ErrorDetail lado a lado, qué hacer con cada uno, y por qué OUTCOME_UNKNOWN es UNKNOWN y no UNAVAILABLE."
+description: "Cada rechazo como estado REST, código gRPC y código de ErrorDetail lado a lado, qué hacer con cada uno, y qué significa OUTCOME_UNKNOWN desde 0.18.2."
 ---
 
 Cada rechazo lleva un **`ErrorDetail`** en los detalles del estado, y dice lo que
@@ -28,7 +28,7 @@ En un [`SendStream`](/developers/grpc/sending#sendstream-many-messages-on-one-st
 | `code` | El código de error, como en la tabla siguiente. |
 | `message` | El mensaje de error de REST, palabra por palabra. También es el mensaje de estado gRPC. |
 | `retry_after_seconds` | Cuando reintentar ayuda: cuánto esperar, como el `Retry-After` de REST. |
-| `message_id` | Solo `OUTCOME_UNKNOWN`: el mensaje que puede estar en camino. |
+| `message_id` | Solo `OUTCOME_UNKNOWN`: el id que habría tenido el mensaje rechazado. Desde 0.18.2 nunca se envía. |
 | `field` | Solo `INVALID_ARGUMENT`: el campo de la petición culpable, con su nombre en el proto. |
 
 **Ramifique según `code`, no según `message`.** El mensaje es para una persona que lee un log y puede
@@ -59,7 +59,8 @@ mismo retardo, para las bibliotecas cliente que lo respetan.
 | La pasarela se está reiniciando | 503 | `UNAVAILABLE` | `SHUTTING_DOWN` | 5 s | Reconéctese, inicie sesión, reintente. |
 | El operador del destino está saturado / no conectado | 503 | `UNAVAILABLE` | `VENDOR_BACKLOG` / `VENDOR_UNAVAILABLE` | 30 s | Reintente tras el retardo. |
 | La base de datos de la pasarela no da abasto | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Reintente tras el retardo. |
-| **La entrega interna no respondió; puede que el mensaje se haya enviado** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, con `message_id` | 5 s, sin `RetryInfo` | **Reintente solo con el mismo `client_ref`.** Consulte más abajo. |
+| No se pudo comprobar su `client_ref`, o un primer envío con él sigue en curso tras 6,5 s (desde 0.18.2) | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Reintente tras el retardo **con el mismo `client_ref`**. No se cobró nada. Cuando el primer envío ha terminado, el reintento recibe su respuesta. |
+| **La entrega interna no respondió** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, con `message_id` | 5 s, sin `RetryInfo` | Desde 0.18.2, rechazado, reembolsado y nunca enviado: reintente. Antes de 0.18.2, reintente solo con el mismo `client_ref`. Consulte más abajo. |
 | Aceptado y no se pudo encolar | 500 | `INTERNAL` | `CANNOT_SEND` | — | Todo cargo se revierte. Reintente con el mismo `client_ref`. |
 | Un mensaje por encima del límite de tamaño | — | `RESOURCE_EXHAUSTED` | ninguno: lo genera el transporte | — | Envíelo más pequeño. |
 | Demasiadas llamadas abiertas: streams de recibos, pulls o streams de envío en una sesión, llamadas en una conexión, o llamadas de larga duración desde una dirección (desde 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Cierre las llamadas que ya no usa, o comparta un solo stream. Los valores por defecto son 4 `Subscribe`, 8 `Pull` y 16 `SendStream` por sesión. |
@@ -73,21 +74,31 @@ vez; cierre algunas. Sin ningún `ErrorDetail`, la petición era demasiado grand
 tendrá éxito tal como está.
 </Tip>
 
-## `OUTCOME_UNKNOWN`: reintente solo con `client_ref`
+## `OUTCOME_UNKNOWN`: rechazado y seguro de reintentar
+
+La pasarela no pudo confirmar a tiempo la entrega interna del mensaje.
+
+**Desde 0.18.2 el mensaje se rechaza.** Su cargo se devuelve en el acto, nunca se envía —aunque llegue
+más tarde a la cola de la pasarela— y su `client_ref` queda libre. Un reintento, con o sin el mismo
+`client_ref`, es un mensaje nuevo, y es seguro. El `message_id` del detalle nombra el mensaje
+rechazado.
 
 <Warning>
-**`OUTCOME_UNKNOWN` es `UNKNOWN`, no `UNAVAILABLE`, a propósito.** Puede que el mensaje esté en camino
-y ya se haya cobrado. Muchas bibliotecas cliente de gRPC reintentan `UNAVAILABLE` automáticamente, lo
-que aquí lo enviaría dos veces.
+**Antes de 0.18.2 el mensaje aún podía estar en camino, y seguía cobrado.** Por eso el código es
+`UNKNOWN` y no `UNAVAILABLE`: muchas bibliotecas cliente de gRPC reintentan `UNAVAILABLE`
+automáticamente, lo que en esas pasarelas lo enviaría dos veces. El código no cambia desde 0.18.2,
+así que ningún cliente tiene que cambiar cómo lo trata.
 
-Reintente un `UNKNOWN` **solo con el mismo `client_ref`**. Si el primer intento llegó, recibe de vuelta
-su `message_id` con `duplicate: true` y no se vuelve a enviar nada. Si no llegó, el reintento lo envía.
-Sin `client_ref` no hay reintento seguro: el `message_id` del detalle es el que debe vigilar en un acuse.
+Cuando no pueda estar seguro de que su proveedor usa 0.18.2 o posterior, reintente un `UNKNOWN`
+**solo con el mismo `client_ref`**: si el primer intento llegó, recibe de vuelta su `message_id` con
+`duplicate: true`, y si no llegó, el reintento lo envía. En 0.18.2 y posteriores, ese mismo reintento
+es sencillamente un mensaje nuevo.
 </Warning>
 
 Por el mismo motivo, si configura una política de reintentos en su biblioteca cliente (un
 `retryPolicy` en la configuración de servicio de gRPC), incluya en ella `UNAVAILABLE` y
-`RESOURCE_EXHAUSTED` y **nunca** `UNKNOWN`.
+`RESOURCE_EXHAUSTED` y **nunca** `UNKNOWN`. Reintente un `UNKNOWN` en su propio código, con el mismo
+`client_ref`.
 
 ## Sesiones y la propia API
 
