@@ -127,6 +127,28 @@ As três são configurações de todo o gateway lidas a cada uso, então uma mud
 mantém o que tem e não pode adicionar mais até a chave ser aumentada. O minuto é contado em cada nó,
 então em um cluster um revendedor pode fazer esse número de escritas em cada nó.
 
+## Filas Kafka dos fornecedores
+
+A partir da 0.18.3. Só o backbone Kafka; um gateway com a fila em memória a ignora.
+
+| Propriedade | Escopo | Padrão | O que limita |
+| :--- | :--- | :--- | :--- |
+| `smsg.kafka.vendor.headofline.seconds` | global (todo o gateway, cada fornecedor) | `300` | Por quanto tempo, em segundos, a primeira mensagem inacabada de uma partição Kafka de um fornecedor pode prender a posição salva desse fornecedor enquanto as mensagens atrás dela são enviadas. Passado esse tempo, o gateway registra a mensagem uma vez no log (`kafka.vendor.headofline.stuck`, com onde ela parou), recoloca-a no fim da fila do fornecedor, verifica-a contra os registros de chamada antes de enviá-la e deixa a posição salva avançar. `0` desliga a verificação; um valor negativo impede o gateway de iniciar. Lida na inicialização: reinicie para mudar. |
+
+**Por que existe.** A posição salva de um fornecedor no Kafka só pode avançar além de mensagens
+terminadas. Uma mensagem que nunca termina a prende no lugar enquanto tudo atrás dela é enviado, e um
+reinício então relê tudo isso. Antes da 0.18.3 só um fornecedor ocioso era reparado; um ocupado seguia
+enviando enquanto sua posição ficava parada.
+
+**O que ela não faz.** Um fornecedor retido ou pausado é deixado como está, assim como uma mensagem que
+espera o broker aceitar um repasse (para o router, uma retentativa ou a fila de mensagens mortas): esse
+repasse é retentado até o broker aceitá-lo.
+
+A chave não aparece na página Gateway settings do painel de controle. O gateway a lê mesmo assim da
+tabela de configurações ou do arquivo de configuração: adicione-a pelo nome (Configurações do gateway →
+Adicionar uma chave) ou no arquivo. O que a linha de log significa está explicado em
+[Um fornecedor relê sua fila](/platform/troubleshooting/vendor-reads-its-queue-again).
+
 ## Recusas de produto e rating
 
 Três chaves, **todas off por padrão**, que transformam uma má configuração silenciosa em uma

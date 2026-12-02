@@ -1,0 +1,117 @@
+---
+title: "Um fornecedor relê sua fila"
+description: "Quatro linhas de log da 0.18.3 que aparecem quando um fornecedor relê sua fila Kafka a partir de uma posição antiga, o que cada uma significa e o que fazer."
+---
+
+A partir da 0.18.3, só no backbone Kafka. Quando a posição salva de um fornecedor no Kafka é perdida ou
+zerada, o fornecedor relê sua fila a partir de um ponto mais antigo. O gateway verifica cada mensagem
+relida contra os registros de chamada e descarta as que já foram enviadas. Estas quatro linhas de log,
+todas em WARN, dizem a você que isso está acontecendo. Por que acontece e o que a verificação faz está
+descrito em [Filas e retentativas](/platform/routing/queues-and-retries#quando-um-fornecedor-relê-sua-fila-kafka).
+
+| Linha de log | Significa | O que fazer |
+| :--- | :--- | :--- |
+| `kafka.vendor.replay.dropped` | Mensagens relidas já tinham sido enviadas, terminadas ou encerradas, e foram descartadas | Algumas após um reinício: nada. Muitas, ou um número que cresce: descubra por que o fornecedor perdeu sua posição |
+| `kafka.vendor.replay.verify.failed` | Mensagens relidas não puderam ser verificadas porque o banco de dados não respondia | Corrija o banco de dados. Enquanto isso nada é enviado nem reembolsado |
+| `vendor.expired.skipped` | Uma mensagem expirada relida não foi reembolsada, porque tinha sido enviada | O mesmo que para `kafka.vendor.replay.dropped` |
+| `kafka.vendor.headofline.stuck` | Uma mensagem prendeu a posição do fornecedor por tempo demais e foi recolocada no fim da fila | Normalmente nada. Envie a linha ao suporte se ela se repetir |
+
+## `kafka.vendor.replay.dropped`
+
+```text
+kafka.vendor.replay.dropped worker=… partition=[…] records=N total=N
+```
+
+O fornecedor leu mensagens que pode ter enviado antes, e os registros de chamada dizem que cada uma já
+tinha sido aceita por este fornecedor, já tinha terminado ou já tinha sido encerrada. Elas foram
+descartadas: **não são reenviadas, não expiram, não são reembolsadas, sem recibo**. A linha é escrita no
+máximo uma vez a cada dez segundos; `records` é a contagem desde a última linha e `total` a contagem até
+agora. A métrica `fireflo_kafka_vendor_replay_dropped_total`, por fornecedor, conta cada descarte.
+
+**Algumas logo após um reinício ou um rebalanceamento são normais.** São as mensagens que a execução
+anterior tinha em mãos quando parou.
+
+**Um número grande ou crescente** significa que o fornecedor está relendo sua fila a partir de uma
+posição antiga. Olhe o grupo de consumidores dele no broker:
+
+```bash
+kafka-consumer-groups.sh --bootstrap-server <broker> --describe --group fireflo-vendor-<worker>
+```
+
+Um `CURRENT-OFFSET` muito atrás de `LOG-END-OFFSET` enquanto o fornecedor envia normalmente é a
+releitura. Ela se resolve sozinha na velocidade da verificação, sem enviar nem reembolsar nada; não há
+nada a fazer. Enquanto dura, o atraso do fornecedor conta como backlog, então clientes podem ser
+recusados com `vendorBacklog` para esse fornecedor até ele alcançar.
+
+Depois descubra por que o grupo perdeu sua posição: um broker reiniciou sem suas posições salvas, um
+operador as zerou, ou uma linha `kafka.vendor.headofline.stuck` mais abaixo.
+
+## `kafka.vendor.replay.verify.failed`
+
+```text
+kafka.vendor.replay.verify.failed worker=… partitions=[…] records=N
+```
+
+As mensagens relidas não puderam ser verificadas, porque o banco de dados não respondia. Elas não são
+tomadas: a partição espera cinco segundos e tenta de novo. **Nada é enviado nem reembolsado enquanto
+isso durar.** Corrija o banco de dados; o fornecedor continua sozinho assim que ele responder.
+
+## `vendor.expired.skipped`
+
+```text
+vendor.expired.skipped worker=…
+```
+
+Uma mensagem expirada relida **não foi reembolsada**, porque os registros de chamada dizem que ela foi
+enviada. Antes da 0.18.3 ela teria sido reembolsada e recebido um recibo EXPIRED. Escrita no máximo uma
+vez a cada dez segundos. Isso cobre também um fornecedor que nenhum nó do gateway executa. A causa é a
+mesma que para `kafka.vendor.replay.dropped`.
+
+## `kafka.vendor.headofline.stuck`
+
+```text
+kafka.vendor.headofline.stuck worker=… partition=N offset=N heldFor=Ns state=… serial=… part=N settledBehind=N
+```
+
+Uma mensagem prendeu a posição salva da sua partição por mais tempo que
+`smsg.kafka.vendor.headofline.seconds` (300 segundos por padrão) enquanto `settledBehind` mensagens
+atrás dela eram enviadas. Se ficasse assim, a posição nunca avançaria, e um reinício releria todas
+elas. A linha é escrita uma vez por mensagem e termina com o que o gateway fez:
+
+- **recolocada no fim da fila** (*let go of and produced again at the tail of the topic*): a mensagem
+  é verificada contra os registros de chamada antes de ser enviada, e a posição salva avança assim que
+  o broker tem a cópia. Contada em `fireflo_kafka_vendor_headofline_stuck_total`.
+- **deixada como está** (*left as it is*): a mensagem espera o broker aceitar um repasse (para o
+  router, uma retentativa ou a fila de mensagens mortas), que é retentado até o broker aceitá-lo.
+  Verifique o broker.
+
+`state` diz onde a mensagem estava quando parou: `in-hand` (o fornecedor a pegou e nunca terminou com
+ela), `queued` ou `handed-on`. Ele acrescenta `awaiting-answers=k/n` quando a mensagem esperava as
+respostas do fornecedor, e `adopted-redeliveries=N` quando a mesma mensagem chegou de novo nesse meio
+tempo.
+
+Uma linha dessas de vez em quando não exige nada. Se ela se repetir, envie a linha, com a versão do
+gateway, para **support@fireflo.au**: ela mostra por que a mensagem parou. Pôr a chave em `0` desliga
+essa recuperação (reinicie para aplicar); veja
+[Limites](/reference/config/limits#filas-kafka-dos-fornecedores).
+
+## As duas métricas
+
+| Métrica | Conta |
+| :--- | :--- |
+| `fireflo_kafka_vendor_replay_dropped_total` | As mensagens relidas e descartadas porque já tinham sido enviadas, terminadas ou encerradas. Por fornecedor |
+| `fireflo_kafka_vendor_headofline_stuck_total` | As mensagens que prenderam por tempo demais a posição de um fornecedor e foram recolocadas no fim da sua fila |
+
+Um salto brusco da primeira após um reinício do broker ou do gateway é o sinal de que um fornecedor
+perdeu sua posição.
+
+## Relacionados
+
+<CardGroup cols={2}>
+  <Card title="Filas e retentativas" icon="rotate" href="/platform/routing/queues-and-retries#quando-um-fornecedor-relê-sua-fila-kafka">
+    O que acontece quando um fornecedor perde sua posição, antes e a partir da 0.18.3.
+  </Card>
+  <Card title="Limites" icon="gauge" href="/reference/config/limits#filas-kafka-dos-fornecedores">
+    `smsg.kafka.vendor.headofline.seconds`.
+  </Card>
+</CardGroup>

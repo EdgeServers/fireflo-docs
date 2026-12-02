@@ -120,3 +120,62 @@ Quando o broker sai do ar, o REST volta para a fila em processo e continua funci
 nada dá erro, o throughput não muda. Alerte em `amqp.bridge.degraded`, ou um broker pode ficar fora
 por dias enquanto todo dashboard parece saudável.
 </Warning>
+
+## Quando um fornecedor relê sua fila Kafka
+
+No backbone Kafka cada fornecedor tem sua própria fila no broker, e o broker guarda a **posição salva**
+do fornecedor nela: até onde o fornecedor terminou. Depois de um reinício, o fornecedor continua dali.
+Se essa posição é perdida ou zerada — o broker a perdeu após uma falha de armazenamento, alguém a zerou
+à mão, ou uma mensagem inacabada a prendeu por mais tempo do que a fila guarda suas mensagens — o
+fornecedor recomeça da mensagem mais antiga que o broker ainda guarda. Cada mensagem a partir desse
+ponto é lida uma segunda vez, e a maioria foi enviada dias antes.
+
+**Antes da 0.18.3** o gateway tratava essas mensagens como novas:
+
+- uma mensagem mais antiga que a expiração de fornecedor de 24 horas era encerrada como **EXPIRED**:
+  reembolsada, com um recibo EXPIRED para o cliente, embora tivesse sido enviada;
+- uma mais recente era **enviada uma segunda vez**;
+- enquanto as processava, o fornecedor mostrava um backlog de milhões e os clientes eram recusados com
+  `vendorBacklog`.
+
+Em um gateway de produção, em 2026-12-02, isso reembolsou 2.896.275 mensagens que tinham sido enviadas.
+
+**A partir da 0.18.3** cada mensagem que pode ter sido enviada antes é verificada contra os registros de
+chamada antes de o fornecedor fazer qualquer coisa com ela. O gateway pergunta uma única vez por um
+lote inteiro, então uma releitura grande é resolvida em segundos a minutos. Uma mensagem é
+**descartada** — não é enviada, não é reembolsada, sem recibo, sem novo registro de chamada — quando:
+
+- este fornecedor já a aceitou (uma linha `cdr_submit` deste fornecedor com status 0; uma tentativa
+  recusada, ou uma tentativa em outro fornecedor, não conta), ou
+- ela já terminou (uma linha `cdr_final`), ou
+- ela já foi encerrada (uma linha em `vendor_queue_expiry`).
+
+Mensagens com mais de dois dias são procuradas nas views de arquivo. Cada descarte é contado em
+`fireflo_kafka_vendor_replay_dropped_total` e registrado como `kafka.vendor.replay.dropped`.
+
+**Quando o banco de dados não responde**, as mensagens em questão não são tomadas. Elas esperam e são
+verificadas de novo a cada cinco segundos (`kafka.vendor.replay.verify.failed`). Nada que pode ter sido
+enviado é enviado ou reembolsado sem a verificação.
+
+**A etapa de expiração faz a mesma pergunta** antes de reembolsar, inclusive para um fornecedor que
+nenhum nó do gateway executa. Uma mensagem que os registros de chamada dizem ter sido enviada é
+ignorada sem reembolso (`vendor.expired.skipped`).
+
+**Uma mensagem travada não prende mais a posição para sempre.** Quando a primeira mensagem inacabada de
+uma partição de um fornecedor continua inacabada por `smsg.kafka.vendor.headofline.seconds` (300 por
+padrão) enquanto as mensagens atrás dela são enviadas, o gateway a registra uma vez
+(`kafka.vendor.headofline.stuck`), recoloca-a no fim da fila do fornecedor, onde é verificada como
+acima antes de ser enviada, e deixa a posição salva avançar. Antes da 0.18.3 só um fornecedor ocioso
+era reparado assim. Veja [Limites](/reference/config/limits#filas-kafka-dos-fornecedores).
+
+O que a verificação não consegue ver:
+
+- **Uma mensagem longa é julgada pela primeira parte.** Se o gateway cair no instante entre a parte 1
+  ser aceita e as outras partes saírem, essas partes não são enviadas após uma releitura.
+- **Uma mensagem re-roteada para outro fornecedor** e aceita lá não é reconhecida no primeiro
+  fornecedor, e pode ser enviada lá de novo. Ela é cobrada uma vez.
+- **Registros de chamada ainda não gravados.** Um registro que ainda espera no log de gravação adiada
+  local do gateway logo após um reinício não é visto, então uma mensagem enviada nos últimos instantes
+  antes de um reinício ainda pode ser enviada de novo. Ela é cobrada uma vez.
+
+O que fazer quando acontece: [Um fornecedor relê sua fila](/platform/troubleshooting/vendor-reads-its-queue-again).
