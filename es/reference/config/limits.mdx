@@ -127,6 +127,28 @@ está por encima de un límite conserva lo que tiene y no puede añadir más has
 El minuto se cuenta en cada nodo, así que en un clúster un revendedor puede hacer ese número de
 escrituras en cada nodo.
 
+## Colas Kafka de los proveedores
+
+Desde 0.18.3. Solo el backbone Kafka; una pasarela con la cola en memoria la ignora.
+
+| Propiedad | Ámbito | Predeterminado | Qué limita |
+| :--- | :--- | :--- | :--- |
+| `smsg.kafka.vendor.headofline.seconds` | global (toda la pasarela, cada proveedor) | `300` | Cuánto tiempo, en segundos, el primer mensaje sin terminar de una partición Kafka de un proveedor puede retener la posición guardada de ese proveedor mientras se envían los mensajes que van detrás. Pasado ese tiempo, la pasarela registra el mensaje una vez en el log (`kafka.vendor.headofline.stuck`, con dónde se detuvo), lo vuelve a poner al final de la cola del proveedor, lo comprueba contra los registros de llamada antes de enviarlo y deja avanzar la posición guardada. `0` desactiva la comprobación; un valor negativo impide que la pasarela arranque. Se lee al arrancar: reinicia para cambiarla. |
+
+**Por qué existe.** La posición guardada de un proveedor en Kafka solo puede avanzar más allá de
+mensajes terminados. Un mensaje que nunca termina la retiene en su sitio mientras se envía todo lo que
+va detrás, y un reinicio relee entonces todo eso. Antes de 0.18.3 solo se reparaba un proveedor
+inactivo; uno ocupado seguía enviando mientras su posición no se movía.
+
+**Lo que no hace.** Un proveedor retenido o en pausa se deja como está, y también un mensaje que espera
+a que el broker acepte un traspaso (al router, a un reintento o a la cola de mensajes muertos): ese
+traspaso se reintenta hasta que el broker lo toma.
+
+La clave no aparece en la página Gateway settings del panel de control. La pasarela la lee igualmente
+de la tabla de ajustes o del archivo de configuración: añádela por su nombre (Ajustes del gateway →
+Añadir una clave) o en el archivo. Qué significa la línea de log se explica en
+[Un proveedor relee su cola](/platform/troubleshooting/vendor-reads-its-queue-again).
+
 ## Rechazos de producto y tarificación
 
 Tres interruptores, **todos apagados por defecto**, que convierten una mala configuración silenciosa en una ruidosa.

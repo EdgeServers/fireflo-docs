@@ -1,0 +1,116 @@
+---
+title: "Un proveedor relee su cola"
+description: "Cuatro líneas de log de 0.18.3 que aparecen cuando un proveedor relee su cola Kafka desde una posición antigua, qué significa cada una y qué hacer."
+---
+
+Desde 0.18.3, solo en el backbone Kafka. Cuando la posición guardada de un proveedor en Kafka se pierde
+o se reinicia, el proveedor relee su cola desde un punto más antiguo. La pasarela comprueba cada
+mensaje releído contra los registros de llamada y descarta los que ya se enviaron. Estas cuatro líneas
+de log, todas en WARN, te dicen que está ocurriendo. Por qué ocurre y qué hace la comprobación se
+describe en [Colas y reintentos](/platform/routing/queues-and-retries#cuando-un-proveedor-relee-su-cola-kafka).
+
+| Línea de log | Significa | Qué hacer |
+| :--- | :--- | :--- |
+| `kafka.vendor.replay.dropped` | Mensajes releídos ya se habían enviado, terminado o cerrado, y se descartaron | Unos pocos tras un reinicio: nada. Muchos, o un número que crece: averigua por qué el proveedor perdió su posición |
+| `kafka.vendor.replay.verify.failed` | Mensajes releídos no pudieron comprobarse porque la base de datos no respondía | Arregla la base de datos. Mientras tanto no se envía ni se reembolsa nada |
+| `vendor.expired.skipped` | Un mensaje expirado releído no se reembolsó, porque se había enviado | Lo mismo que para `kafka.vendor.replay.dropped` |
+| `kafka.vendor.headofline.stuck` | Un mensaje retuvo la posición del proveedor demasiado tiempo y se volvió a poner al final de su cola | Normalmente nada. Envía la línea a soporte si se repite |
+
+## `kafka.vendor.replay.dropped`
+
+```text
+kafka.vendor.replay.dropped worker=… partition=[…] records=N total=N
+```
+
+El proveedor leyó mensajes que pudo haber enviado antes, y los registros de llamada dicen que cada uno
+ya lo había aceptado este proveedor, ya había terminado o ya se había cerrado. Se descartaron: **no se
+reenvían, no expiran, no se reembolsan, sin recibo**. La línea se escribe como máximo una vez cada diez
+segundos; `records` es el número desde la última línea y `total` el número hasta ahora. La métrica
+`fireflo_kafka_vendor_replay_dropped_total`, por proveedor, cuenta cada descarte.
+
+**Unas pocas justo después de un reinicio o un rebalanceo son normales.** Son los mensajes que la
+ejecución anterior tenía en mano cuando se detuvo.
+
+**Un número grande o creciente** significa que el proveedor relee su cola desde una posición antigua.
+Mira su grupo de consumidores en el broker:
+
+```bash
+kafka-consumer-groups.sh --bootstrap-server <broker> --describe --group fireflo-vendor-<worker>
+```
+
+Un `CURRENT-OFFSET` muy por detrás de `LOG-END-OFFSET` mientras el proveedor envía con normalidad es la
+relectura. Se resuelve sola a la velocidad de la comprobación, sin enviar ni reembolsar nada; no hay
+que hacer nada. Mientras dura, el retraso del proveedor cuenta como backlog, así que los clientes
+pueden recibir el rechazo `vendorBacklog` para ese proveedor hasta que se ponga al día.
+
+Después averigua por qué el grupo perdió su posición: un broker se reinició sin sus posiciones
+guardadas, un operador las reinició, o una línea `kafka.vendor.headofline.stuck` de más abajo.
+
+## `kafka.vendor.replay.verify.failed`
+
+```text
+kafka.vendor.replay.verify.failed worker=… partitions=[…] records=N
+```
+
+Los mensajes releídos no pudieron comprobarse, porque la base de datos no respondía. No se toman: la
+partición espera cinco segundos y lo vuelve a intentar. **No se envía ni se reembolsa nada mientras
+dure.** Arregla la base de datos; el proveedor sigue por sí solo en cuanto responde.
+
+## `vendor.expired.skipped`
+
+```text
+vendor.expired.skipped worker=…
+```
+
+Un mensaje expirado releído **no se reembolsó**, porque según los registros de llamada se envió. Antes
+de 0.18.3 se habría reembolsado y habría recibido un recibo EXPIRED. Se escribe como máximo una vez
+cada diez segundos. Esto cubre también a un proveedor que ningún nodo de la pasarela ejecuta. La causa
+es la misma que para `kafka.vendor.replay.dropped`.
+
+## `kafka.vendor.headofline.stuck`
+
+```text
+kafka.vendor.headofline.stuck worker=… partition=N offset=N heldFor=Ns state=… serial=… part=N settledBehind=N
+```
+
+Un mensaje retuvo la posición guardada de su partición más tiempo que
+`smsg.kafka.vendor.headofline.seconds` (300 segundos por defecto) mientras se enviaban `settledBehind`
+mensajes que iban detrás. Si se dejara así, la posición nunca avanzaría, y un reinicio los releería
+todos. La línea se escribe una vez por mensaje y termina con lo que hizo la pasarela:
+
+- **vuelto a poner al final de la cola** (*let go of and produced again at the tail of the topic*): el
+  mensaje se comprueba contra los registros de llamada antes de enviarse, y la posición guardada avanza
+  en cuanto el broker tiene la copia. Se cuenta en `fireflo_kafka_vendor_headofline_stuck_total`.
+- **dejado como está** (*left as it is*): el mensaje espera a que el broker acepte un traspaso (al
+  router, a un reintento o a la cola de mensajes muertos), que se reintenta hasta que el broker lo toma.
+  Revisa el broker.
+
+`state` dice dónde estaba el mensaje cuando se detuvo: `in-hand` (el proveedor lo tomó y nunca terminó
+con él), `queued` o `handed-on`. Añade `awaiting-answers=k/n` cuando el mensaje esperaba las respuestas
+del proveedor, y `adopted-redeliveries=N` cuando el mismo mensaje llegó de nuevo mientras tanto.
+
+Una línea así de vez en cuando no requiere nada. Si se repite, envía la línea, con la versión de la
+pasarela, a **support@fireflo.au**: muestra por qué se detuvo el mensaje. Poner la clave en `0`
+desactiva esta recuperación (reinicia para aplicarlo); ver
+[Límites](/reference/config/limits#colas-kafka-de-los-proveedores).
+
+## Las dos métricas
+
+| Métrica | Cuenta |
+| :--- | :--- |
+| `fireflo_kafka_vendor_replay_dropped_total` | Los mensajes releídos y descartados porque ya se habían enviado, terminado o cerrado. Por proveedor |
+| `fireflo_kafka_vendor_headofline_stuck_total` | Los mensajes que retuvieron demasiado tiempo la posición de un proveedor y se volvieron a poner al final de su cola |
+
+Un salto brusco de la primera tras un reinicio del broker o de la pasarela es la señal de que un
+proveedor perdió su posición.
+
+## Relacionado
+
+<CardGroup cols={2}>
+  <Card title="Colas y reintentos" icon="rotate" href="/platform/routing/queues-and-retries#cuando-un-proveedor-relee-su-cola-kafka">
+    Qué pasa cuando un proveedor pierde su posición, antes y desde 0.18.3.
+  </Card>
+  <Card title="Límites" icon="gauge" href="/reference/config/limits#colas-kafka-de-los-proveedores">
+    `smsg.kafka.vendor.headofline.seconds`.
+  </Card>
+</CardGroup>

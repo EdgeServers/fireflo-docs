@@ -114,3 +114,63 @@ Cuando el broker desaparece, REST vuelve a la cola en proceso y sigue funcionand
 nada da error, el throughput no cambia. Alerta sobre `amqp.bridge.degraded`, o un broker puede estar caído durante
 días mientras todos los paneles se ven saludables.
 </Warning>
+
+## Cuando un proveedor relee su cola Kafka
+
+En el backbone Kafka cada proveedor tiene su propia cola en el broker, y el broker guarda la
+**posición guardada** del proveedor en ella: hasta dónde ha terminado el proveedor. Tras un reinicio,
+el proveedor sigue desde ahí. Si esa posición se pierde o se reinicia — el broker la perdió tras un
+fallo de almacenamiento, alguien la reinició a mano, o un mensaje sin terminar la retuvo más tiempo del
+que la cola guarda sus mensajes — el proveedor empieza de nuevo desde el mensaje más antiguo que el
+broker aún guarda. Cada mensaje a partir de ese punto se lee una segunda vez, y la mayoría se enviaron
+hace días.
+
+**Antes de 0.18.3** la pasarela trataba esos mensajes como nuevos:
+
+- un mensaje más antiguo que la expiración de proveedor de 24 horas se cerraba como **EXPIRED**:
+  reembolsado, con un recibo EXPIRED al cliente, aunque se había enviado;
+- uno más reciente se **enviaba una segunda vez**;
+- mientras los procesaba, el proveedor mostraba un backlog de millones y los clientes recibían el
+  rechazo `vendorBacklog`.
+
+En una pasarela de producción, el 2026-12-02, eso reembolsó 2.896.275 mensajes que se habían enviado.
+
+**Desde 0.18.3** cada mensaje que pudo enviarse antes se comprueba contra los registros de llamada antes
+de que el proveedor haga nada con él. La pasarela pregunta una sola vez por todo un lote, así que una
+relectura grande se despacha en segundos o minutos. Un mensaje se **descarta** — no se envía, no se
+reembolsa, sin recibo, sin nuevo registro de llamada — cuando:
+
+- este proveedor ya lo aceptó (una fila `cdr_submit` de este proveedor con estado 0; un intento
+  rechazado, o un intento en otro proveedor, no cuenta), o
+- ya terminó (una fila `cdr_final`), o
+- ya se cerró (una fila en `vendor_queue_expiry`).
+
+Los mensajes de más de dos días se buscan en las vistas de archivo. Cada descarte se cuenta en
+`fireflo_kafka_vendor_replay_dropped_total` y se registra como `kafka.vendor.replay.dropped`.
+
+**Cuando la base de datos no responde**, los mensajes en cuestión no se toman. Esperan y se comprueban
+de nuevo cada cinco segundos (`kafka.vendor.replay.verify.failed`). Nada que pudo enviarse se envía ni
+se reembolsa sin la comprobación.
+
+**El paso de expiración hace la misma pregunta** antes de reembolsar, también para un proveedor que
+ningún nodo de la pasarela ejecuta. Un mensaje que según los registros de llamada se envió se pasa por
+alto sin reembolso (`vendor.expired.skipped`).
+
+**Un mensaje atascado ya no retiene la posición para siempre.** Cuando el primer mensaje sin terminar
+de una partición de un proveedor sigue sin terminar durante `smsg.kafka.vendor.headofline.seconds` (300
+por defecto) mientras se envían los mensajes que van detrás, la pasarela lo registra una vez
+(`kafka.vendor.headofline.stuck`), lo vuelve a poner al final de la cola del proveedor, donde se
+comprueba como arriba antes de enviarse, y deja avanzar la posición guardada. Antes de 0.18.3 solo un
+proveedor inactivo se reparaba así. Ver [Límites](/reference/config/limits#colas-kafka-de-los-proveedores).
+
+Lo que la comprobación no puede ver:
+
+- **Un mensaje largo se juzga por su primera parte.** Si la pasarela se cae en el instante entre que se
+  acepta la parte 1 y salen las demás partes, esas partes no se envían tras una relectura.
+- **Un mensaje re-enrutado a otro proveedor** y aceptado allí no se reconoce en el primer proveedor, y
+  puede enviarse allí de nuevo. Se cobra una vez.
+- **Los registros de llamada aún no escritos.** Un registro que todavía espera en el log de escritura
+  diferida local de la pasarela justo después de un reinicio no se ve, así que un mensaje enviado en
+  los últimos instantes antes de un reinicio aún puede enviarse de nuevo. Se cobra una vez.
+
+Qué hacer cuando ocurre: [Un proveedor relee su cola](/platform/troubleshooting/vendor-reads-its-queue-again).

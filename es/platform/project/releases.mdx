@@ -25,6 +25,7 @@ El par actual es <Versions />.
 
 | Gateway | Panel de control | Fecha | De qué trataba el release |
 | :--- | :--- | :--- | :--- |
+| **0.18.3** | 0.18.3.0 | 2026-12-03 | **Un proveedor que relee su cola Kafka ya no reembolsa, no expira ni reenvía los mensajes que ya envió.** Solo afecta al backbone Kafka. Cuando la posición guardada de un proveedor en Kafka se pierde o se reinicia, el proveedor relee su cola desde un punto más antiguo. Hasta 0.18.2, cada mensaje releído más antiguo que la expiración de proveedor de 24 horas se cerraba como EXPIRED, se reembolsaba y recibía un recibo EXPIRED, aunque se había enviado; cada mensaje más reciente se enviaba una segunda vez. En una pasarela de producción, el 2026-12-02, eso reembolsó 2.896.275 mensajes enviados tras un reinicio del broker. *Un mensaje releído se comprueba primero.* La pasarela consulta los registros de llamada por cada mensaje que pudo enviarse antes. Uno que este proveedor ya aceptó, que ya terminó o que ya se cerró se descarta: no se envía, no se reembolsa, sin recibo (`kafka.vendor.replay.dropped`). Cuando la base de datos no responde, esos mensajes se retienen y se vuelve a preguntar cada cinco segundos; nada se envía sin comprobar. El paso de expiración hace la misma pregunta antes de reembolsar. *Un solo mensaje sin terminar ya no retiene para siempre la posición de un proveedor ocupado:* tras `smsg.kafka.vendor.headofline.seconds` (nueva, 300 por defecto, `0` = desactivada) se registra en el log, se vuelve a poner al final de la cola del proveedor y se comprueba antes de enviarse. **Sin migración** (el esquema sigue en 1.135.0): actualiza desde 0.18.2 sin `--migrate`, la pasarela primero; el rollback es solo el binario 0.18.2. El panel de control solo cambia su versión. No hay nada que hacer; lee «Actualizar a 0.18.3» más abajo para las nuevas líneas de log. |
 | **0.18.2** | 0.18.2.0 | 2026-12-02 | **Un envío rechazado nunca se envía ni se cobra, y un envío que lleva un `client_ref` nunca se envía dos veces.** Hallado en una prueba de carga cuyo disco se atascó; solo afecta al backbone Kafka, porque la cola en memoria nunca deja un traspaso sin respuesta. *Un traspaso que el broker no confirmó se cancela.* Cuando el broker no confirma un envío dentro de su timeout de entrega de 10 segundos, el dinero y las unidades del envío se devuelven en el acto, antes de la respuesta, en lugar de tras 26 horas, y el mensaje se descarta si el broker lo escribe tarde. SMPP responde `0x14` sin id de mensaje, como cualquier otro rechazo; antes llevaba el id y mantenía el cargo, y el mensaje aún podía enviarse, así que un cliente que reintentaba lo recibía dos veces y pagaba dos veces. REST (`503` `OUTCOME_UNKNOWN`) y gRPC (`UNKNOWN`) mantienen sus respuestas, y el `client_ref` queda libre, así que un reintento es un mensaje nuevo. Registrado como `outcomeUnknown`. *Un envío cuyo OK no pudo llegar al cliente* —la sesión SMPP se cerró antes de la respuesta— se cancela del mismo modo y se reembolsa (`answerUndelivered`); uno que el gateway ya había enviado sigue cobrado. *Un envío con un `client_ref` falla de forma segura.* Cuando el gateway no puede comprobar la referencia, o un primer envío con ella sigue en curso tras 6,5 segundos, se rechaza con el reintentable `DB_UNAVAILABLE` (REST `503` con `Retry-After: 5`; registrado `clientRefUnchecked` y `clientRefInFlight`) donde antes enviaba una segunda copia; cuando el primer envío ha terminado, un reintento recibe su respuesta. Cada reembolso de un envío cancelado se aplica una sola vez, entre reinicios y nodos, y uno que la base de datos no pudo tomar en el acto se liquida en unos 15 minutos. La página Refused del panel de control nombra los cuatro motivos. **Migración 1.135.0** (una columna nullable y un índice sobre ella, nada reescrito; ninguna clave nueva): actualice con `--migrate`, primero el gateway; la vuelta atrás es el binario de 0.18.1, que funciona sobre 1.135.0. **Mientras la base de datos del gateway está caída, se rechaza todo envío que lleva un `client_ref`, de forma reintentable: lea «Actualizar a 0.18.2», más abajo.** |
 | **0.18.1** | 0.18.1.0 | 2026-12-01 | **Una plataforma puede volver a activar un login SMPP, un login desactivado ya no sigue conectado, y el cliente de un revendedor queda limitado a sus propios países.** *Volver a activar un login:* `enableLogin` de la API de plataforma (capacidad `login_enable`) y el `POST /manage/accounts/{id}/logins/{systemId}/enable` firmado deshacen la desactivación de un login, con el mismo system id y la misma contraseña; el siguiente bind se acepta en el acto, sin reinicio. *Desactivar un login cierra sus sesiones vivas*, se desactive como se desactive —la API de plataforma, la API de revendedor, el interruptor de login del panel de control o un archivado—: en el acto en el gateway que recibe el cambio y en cada uno de los demás nodos en su siguiente comprobación de configuración (`credential.switched_off` en el log). Antes, un cliente con bind seguía conectado hasta que deshacía el bind. Desactivar una cuenta entera no cambia. REST `DELETE /manage/accounts/{id}/logins/{systemId}` sin `ref` responde `400` `REF_REQUIRED`. *Las propias reglas de tarifa de una cuenta de unidades ahora la restringen.* Nunca le ponían precio, y se ignoraban; ahora una cuenta de unidades con alguna regla de tarifa propia solo puede enviar donde una de ellas coincida con el producto y el destino, y todo lo demás se rechaza antes de cobrar nada o tomar ninguna unidad: SMPP `0x418`, REST `UNRATED`, registrado como sin tarifa. La tarifa del revendedor sigue fijando el precio. **Sin migración** (el esquema sigue en 1.134.0, ninguna clave nueva): actualice sin `--migrate`, primero el gateway; la vuelta atrás es el binario de 0.18.0. El panel de control solo cambia de versión. **Compruebe antes de actualizar: una regla de tarifa puesta a mano en una cuenta de unidades empieza a restringirla.** |
 | **0.18.0** | 0.18.0.0 | 2026-11-30 | **Una plataforma puede seguir cada mensaje de sus cuentas por un solo stream gRPC, y mirar una cuenta antes de hacerse cargo de ella.** *Registros de mensajes por gRPC* (`CdrService.Subscribe`, capacidad `grpc_cdr`, solo sesiones de plataforma): un registro por mensaje para cada cuenta que tiene la plataforma, llegue por donde llegue —remitente, destinatario, el precio cobrado y cómo terminó—, con los estados finales que llegan más tarde por el mismo stream. Nunca el texto del mensaje, nunca el coste del proveedor. No es una cola: cada lote lleva dos cursores, y una plataforma que los devuelve tras una interrupción continúa donde se detuvo; un registro puede llegar dos veces, nunca ninguna. Las lecturas se limitan a un día de historial cada vez, van por el pool de base de datos de solo lectura, como mucho dos a la vez por nodo, y una lectura lenta hace que el stream espere y lea menos en lugar de terminar (`grpc.cdr.read.slow`, `grpc.cdr.read.recovered`). *Una mirada antes de un reclamo* (`peekAccount`, capacidad `account_peek`): el saldo, los productos, los logins (nunca una contraseña ni una clave) y las etiquetas de una cuenta, sin cambiar nada, rechazado exactamente donde lo sería un reclamo. Además: un lote REST programado ya no empieza hasta un milisegundo antes de tiempo. Seis claves de configuración nuevas (`smsg.grpc.cdr.*`, `smsg.grpc.session.max.cdrstreams`), todas con un valor por defecto apto tal cual. **Sin migración** (el esquema sigue en 1.134.0): actualice sin `--migrate`, primero el gateway; la vuelta atrás es el binario de 0.17.3. El panel de control solo cambia de versión. Nada cambia hasta que una plataforma usa las llamadas nuevas. |
@@ -125,6 +126,48 @@ no coincide.
 cada release después cerró algo que el anterior expuso. Un defecto de facturación de segmentos, luego el
 emparejamiento de plantillas del que dependía, luego la gramática de placeholders, luego el trabajo de postpago, luego tres
 defectos en el camino de crédito. Los releases se agrupan cuando se está trabajando en una costura; así es como se ve.
+
+## Actualizar a 0.18.3
+
+0.18.3 **no trae migración**: el esquema sigue en 1.135.0. Desde 0.18.2, actualiza con
+`fireflo-install update`, sin `--migrate`, la pasarela primero y después el panel de control. El panel
+de control 0.18.3.0 solo difiere de 0.18.2.0 en su versión. El rollback es solo el binario 0.18.2.
+Desde 0.18.1 o anterior, lee primero [Actualizar a 0.18.2](#actualizar-a-0182): ese paso trae una
+migración.
+
+Solo afecta al backbone Kafka. Una pasarela con la cola en memoria no ve ningún cambio.
+
+**No hay nada que hacer.** La pasarela lee tres tablas que ya tenía (`cdr_submit`, `cdr_final` y
+`vendor_queue_expiry`, y las vistas de archivo para los mensajes de más de dos días). No escribe ni
+cambia nada nuevo en la base de datos.
+
+**Un ajuste nuevo, y es opcional.** `smsg.kafka.vendor.headofline.seconds`, 300 por defecto: déjalo
+como está. La página Gateway settings del panel de control no lo lista; para cambiarlo, añádelo por su
+nombre (Ajustes del gateway → Añadir una clave) o en el archivo de configuración, y reinicia. Ver
+[Límites](/reference/config/limits#colas-kafka-de-los-proveedores).
+
+**Justo después del reinicio, unas pocas líneas `kafka.vendor.replay.dropped` son normales.** Son los
+mensajes que la ejecución anterior tenía en mano cuando se detuvo; se descartan, no se reenvían. Un
+número grande o creciente significa que un proveedor relee su cola desde una posición antigua: ver
+[Un proveedor relee su cola](/platform/troubleshooting/vendor-reads-its-queue-again).
+
+Conocido en este release:
+
+- **Un mensaje largo se juzga por su primera parte.** Si la pasarela se cae en el instante entre que se
+  acepta la parte 1 y salen las demás partes, esas partes no se envían tras una relectura. 0.18.2
+  reenviaba el mensaje entero.
+- **Un mensaje re-enrutado a otro proveedor** y aceptado allí no se reconoce en el primer proveedor, y
+  puede enviarse allí de nuevo tras una relectura. Se cobra una vez, como antes.
+- **Una relectura grande sigue contando como backlog.** Mientras se comprueba, el retraso del proveedor
+  cuenta como backlog, así que los clientes pueden recibir el rechazo `vendorBacklog` para ese
+  proveedor hasta que se ponga al día. Eso ahora lleva de segundos a minutos, no horas.
+- **Los registros de llamada aún no escritos no se ven.** Los registros que todavía esperan en el log
+  de escritura diferida local de la pasarela justo después de un reinicio no los ve la comprobación,
+  así que un mensaje enviado en los últimos instantes antes de un reinicio aún puede enviarse de nuevo.
+  Se cobra una vez.
+
+Qué pasa cuando un proveedor pierde su posición se describe en
+[Colas y reintentos](/platform/routing/queues-and-retries#cuando-un-proveedor-relee-su-cola-kafka).
 
 ## Actualizar a 0.18.2
 
