@@ -88,6 +88,8 @@ pas seulement la manière dont il est compté.
 | 403 | `The message content does not match any approved template for this account.` | Votre compte n'envoie que des libellés approuvés. |
 | 412 | `Got unparseable json data: <body>` | Corps vide, non JSON, ou un tableau nu plutôt qu'un objet. |
 | 500 | `Cannot send message` | Accepté et n'a pas pu être mis en file. **Tout débit est inversé.** |
+| 503 | code `DB_UNAVAILABLE` | La base de données de la passerelle ne suit pas, ou (à partir de 0.18.2) l'envoi porte un `client_ref` qui n'a pas pu être vérifié ou dont le premier envoi est encore en cours. Porte `Retry-After: 5`. Rien n'a été débité. Réessayez avec le même `client_ref`. |
+| 503 | code `OUTCOME_UNKNOWN`, avec `data.messageId` | La transmission du message n'a pas été confirmée à temps ; porte `Retry-After: 5`. À partir de 0.18.2, il est refusé, remboursé et jamais envoyé, et son `client_ref` est libéré : réessayez. Avant 0.18.2, il pouvait encore être envoyé, et seul un nouvel essai avec le même `client_ref` était sans risque. |
 
 Les erreurs partagées — `401`, `403 Authentication failure`, `415`, `429` — sont sur
 [Erreurs de l'API](/reference/api/errors).

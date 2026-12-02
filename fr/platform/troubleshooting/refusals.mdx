@@ -26,6 +26,10 @@ requête qui les a produites.
 | `creditPending` | À partir de 0.17.2. Le crédit d'un compte approvisionné n'a pas été confirmé dans la limite d'attente | `0x58` (`conf.status.creditPending`) / `503` `CREDIT_PENDING` | Rien côté client : un renvoi passe. Regardez la base — voir [plus bas](#crédit-non-confirmé-à-temps) |
 | `creditQueueFull` | À partir de 0.17.2. Trop de messages du compte attendaient déjà leur crédit | `0x14` / `503`, comme une file pleine | La même cause que `creditPending`, en volume |
 | `queueFull` | La file du routeur était à sa limite | `0x14` / `503` | Trouvez pourquoi la file ne se vide pas — le plus souvent un fournisseur |
+| `outcomeUnknown` | La transmission au broker n'a pas été confirmée à temps (backbone Kafka). À partir de 0.18.2, refusé, remboursé aussitôt et jamais envoyé ; avant, le débit était conservé et le message pouvait encore être envoyé | `0x14`, sans identifiant de message / `503` `OUTCOME_UNKNOWN` | Rien côté client : un renvoi passe. Regardez le disque du broker |
+| `answerUndelivered` | À partir de 0.18.2. Le broker a pris le message, mais la session SMPP s'est fermée avant que son OK puisse être envoyé. Non envoyé et remboursé, sauf s'il avait déjà été envoyé | rien : la session s'était fermée | Rien : le client renvoie après s'être reconnecté |
+| `clientRefUnchecked` | À partir de 0.18.2. Un envoi avec un `client_ref` dont la base n'a pas pu vérifier la référence | `503` `DB_UNAVAILABLE`, `Retry-After: 5` | Rien côté client : un renvoi avec la même référence passe. Regardez la base |
+| `clientRefInFlight` | À partir de 0.18.2. Une répétition d'un `client_ref` dont le premier envoi était encore en cours après 6,5 secondes | `503` `DB_UNAVAILABLE`, `Retry-After: 5` | Rien : le renvoi reçoit la réponse du premier envoi |
 | `filtered` | Un filtre l'a refusé | varie | Lisez le filtre |
 | `maxAttempts` | **Pas un refus.** Le routage a abandonné | rien à la soumission | [Rien n'est livré](/platform/troubleshooting/nothing-is-delivered) |
 

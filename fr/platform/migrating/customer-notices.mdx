@@ -125,6 +125,37 @@ En REST et gRPC, les passerelles antérieures à 0.17.2 enregistraient ces refus
 
 **Dites que rien n'a été facturé.** Un client à qui l'on parle d'un code de refus suppose que les messages refusés ont été facturés ; aucun ne l'a été.
 
+## 0.18.2 : un refus n'est jamais envoyé, et une référence jamais envoyée deux fois
+
+**Qui :** sur le backbone Kafka, les clients dont les soumissions ont été refusées parce que le broker n'a pas confirmé la transmission à temps ; et, sur toute installation, les clients qui envoient avec un `client_ref`. Les débits ne changent qu'en faveur du client : des messages refusés qui étaient auparavant envoyés et facturés ne le sont plus.
+
+| | Jusqu'à 0.18.1 | À partir de 0.18.2 |
+| :--- | :--- | :--- |
+| Réponse SMPP quand la transmission n'est pas confirmée | `0x14` **avec** un identifiant de message ; le débit conservé, et le message pouvait encore être envoyé | `0x14` sans identifiant de message ; le débit et les unités rendus aussitôt ; jamais envoyé |
+| Réponse REST et gRPC pour le même cas | `503` `OUTCOME_UNKNOWN` / `UNKNOWN`, avec l'identifiant ; débit conservé ; le `client_ref` retenu | la même réponse ; remboursé aussitôt, jamais envoyé, le `client_ref` libéré, donc un nouvel essai est un nouveau message |
+| Un envoi avec un `client_ref` que la base de données ne peut pas vérifier | envoyé, peut-être une seconde fois | `503` `DB_UNAVAILABLE`, `Retry-After: 5` ; rien de facturé |
+| Une répétition pendant que le premier envoi avec la référence est encore en cours | envoyée comme seconde copie | après 6,5 secondes, `503` `DB_UNAVAILABLE`, `Retry-After: 5` ; le nouvel essai suivant reçoit la réponse du premier envoi |
+
+**Le nombre, la direction, la date :** à partir du jour de votre mise à jour, plus aucun envoi en double après un refus, et aucun débit pour un tel refus. Les clients qui envoient avec un `client_ref` voient un `503` réessayable là où une base de données lente ou indisponible laissait passer une seconde copie — et **tant que la base de données de la passerelle est hors service, tout envoi portant un `client_ref` est refusé**, de façon réessayable ; les envois sans référence ne sont pas affectés.
+
+Ce que chaque type de client doit faire :
+
+- **Les clients SMPP** n'ont rien à faire : un client qui renvoie sur `0x14` avait déjà raison, et désormais son renvoi n'est jamais un doublon.
+- **Les clients REST, gRPC et de plateforme qui envoient un `client_ref`** doivent réessayer un `503` `DB_UNAVAILABLE` après son `Retry-After`, avec la même référence. Un client qui réessaie tout `503` n'a rien à faire.
+
+Les candidats — les comptes ayant eu ces refus au cours des 30 derniers jours :
+
+```sql
+SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
+  FROM cdr_rejected
+ WHERE reason IN ('outcomeUnknown', 'answerUndelivered', 'clientRefUnchecked', 'clientRefInFlight')
+   AND rejected_at >= now() - interval '30 days'
+ GROUP BY account_id, reason
+ ORDER BY refused DESC;
+```
+
+**Dites que rien n'a été facturé.** Chacun de ces refus a été remboursé ou n'a jamais été facturé.
+
 ## Deux phrases qui ne doivent pas être adoucies
 
 Quoi que ce soit d'autre soit réécrit pour convenir au ton de votre plateforme, celles-ci survivent intactes :

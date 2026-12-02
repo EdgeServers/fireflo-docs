@@ -1,6 +1,6 @@
 ---
 title: "Faire tourner l'API gRPC"
-description: "Activer le port gRPC, le placer derrière un proxy sans faire bannir le proxy, TLS sur le port lui-même, les limites et les réglages du flux d'accusés, et ce qu'il faut surveiller."
+description: "Activer le port gRPC, le placer derrière un proxy sans faire bannir le proxy, TLS sur le port lui-même, les limites, les réglages du flux d'accusés, le flux d'enregistrements de messages pour les plateformes, et ce qu'il faut surveiller."
 ---
 
 À partir de la **passerelle 0.15.9**, les clients peuvent envoyer sur gRPC en plus de REST et SMPP, et
@@ -52,8 +52,8 @@ Avec `--firewall`, l'installateur n'ouvre le port gRPC que s'il est lié à autr
 grpcurl -plaintext 127.0.0.1:8090 list
 ```
 
-liste `fireflo.v1.AuthService`, `fireflo.v1.SendService` et `fireflo.v1.ReceiptService` (avec la
-réflexion activée). `/ops/health` porte un bloc `grpc` — `enabled`, `host`, `port` tel que lié, `tls`,
+liste `fireflo.v1.AuthService`, `fireflo.v1.SendService`, `fireflo.v1.ReceiptService` et, à partir de
+0.18.0, `fireflo.v1.CdrService` (avec la réflexion activée). `/ops/health` porte un bloc `grpc` — `enabled`, `host`, `port` tel que lié, `tls`,
 les `sessions` actives sur ce nœud, les `streams` ouverts, et un bloc `receipts` pour le flux.
 
 ## Derrière un proxy
@@ -150,8 +150,9 @@ installé de la passerelle quand celui de la version diffère, puis recharge fai
 | Flux d'envoi par session | `smsg.grpc.session.max.sendstreams` | `16` | Depuis 0.17.3. `SendStream` qu'une session garde ouverts à la fois. Les messages à l'intérieur d'un flux ne sont pas comptés ; c'est `smsg.grpc.stream.max.inflight` qui les borne. Par session. |
 | Appels par connexion | `smsg.grpc.connection.max.calls` | `1000` | Depuis 0.17.3. Appels de tout type ouverts à la fois sur une connexion, envois unaires compris. Par connexion. |
 | Appels longs par adresse | `smsg.grpc.ip.max.streams` | `256` | Depuis 0.17.3. Appels `Subscribe`, `Pull` et `SendStream` ouverts à la fois depuis une adresse cliente, toutes sessions et tous logins confondus. Par adresse cliente. |
+| Flux d'enregistrements de messages par session | `smsg.grpc.session.max.cdrstreams` | `2` | Depuis 0.18.0. Flux `CdrService.Subscribe` qu'une session de plateforme garde ouverts à la fois, sur chaque nœud. Comptés aussi dans les appels par connexion et les appels longs par adresse. Voir [Enregistrements de messages pour une plateforme](#enregistrements-de-messages-pour-une-plateforme). |
 
-Les cinq plafonds de 0.17.3 sont des réglages pour toute la passerelle lus à chaque appel, donc un
+Les cinq plafonds de 0.17.3, et le plafond de 0.18.0 sur les flux d'enregistrements de messages, sont des réglages pour toute la passerelle lus à chaque appel, donc un
 changement ne demande pas de redémarrage ; `Login` et `PlatformLogin` ne sont pas comptés. Un appel
 au-delà d'un plafond est fermé aussitôt avec `RESOURCE_EXHAUSTED`, `ErrorDetail.code`
 `TOO_MANY_CALLS`, et ne retient rien ; un appel qui se termine libère sa place. Ils bornent le nombre
@@ -208,6 +209,63 @@ connecte en loopback. Les envois comptent dans le plafond de débit de chaque co
 limite par plateforme. Une signature invalide, périmée ou rejouée est un refus `surface=grpc`
 bannissable qui nomme `platform:<ref>`, et `grpc.sessions_platform` dans health indique combien de
 sessions de plateforme un nœud détient. La capacité est `grpc_platform`.
+
+### Enregistrements de messages pour une plateforme
+
+À partir de **la passerelle 0.18.0**, une session de plateforme peut suivre les enregistrements de
+messages de **chaque compte que détient la plateforme** sur un seul flux, `CdrService.Subscribe`, quelle
+que soit la façon dont chaque message est arrivé — SMPP, REST ou gRPC. Chaque enregistrement est un
+message : qui l'a envoyé, à qui, le prix débité et la façon dont il s'est terminé. Les états finaux qui
+arrivent plus tard suivent sur le même flux, chacun avec son compte. **Le texte du message et le coût
+fournisseur ne sont jamais envoyés.** La capacité est `grpc_cdr` ; une session de login qui l'appelle
+est refusée en `PERMISSION_DENIED` (`PLATFORM_ONLY`). FireFlo OMNI l'utilise pour sa page de trafic de
+la passerelle.
+
+**Ce n'est pas une file.** Rien n'est acquitté et rien n'est conservé pour le flux. Chaque lot porte deux
+curseurs ; la plateforme les stocke avec les enregistrements et les renvoie après une coupure, et le flux
+reprend là où il s'était arrêté. Un enregistrement peut arriver deux fois, jamais pas du tout. Un
+nouveau flux sans curseurs commence au plus `smsg.grpc.cdr.since.max.hours` en arrière. Un flux à jour
+cherche de nouveaux enregistrements toutes les 2 secondes et envoie un lot vide « toujours là » toutes
+les 10 secondes, avec un watermark : chaque enregistrement plus ancien que lui a été envoyé. Les
+nouveaux comptes de la plateforme rejoignent un flux ouvert en 30 secondes.
+
+**Le flux protège la passerelle.** Chaque lecture couvre au plus une journée d'historique et passe par
+le pool de base de données en lecture seule, jamais celui qui stocke les messages, et seules
+`smsg.grpc.cdr.reads.max` lectures tournent à la fois sur un nœud, quel que soit le nombre de flux et de
+plateformes. Une lecture lente ne termine pas le flux : le flux attend, lit moins à la fois, et
+réaccélère de lui-même. Le journal affiche `grpc.cdr.read.slow` en WARN quand cela commence et
+`grpc.cdr.read.recovered` quand cela se termine ; entre-temps les heartbeats continuent et le
+watermark reste là où les enregistrements se sont arrêtés, donc une plateforme voit le flux connecté
+mais en retard. Un flux ouvert compte comme une utilisation de sa session, donc la session n'expire pas
+par inactivité sous lui ; `smsg.grpc.session.max.seconds` y met toujours fin.
+
+Les six clés sont des réglages pour toute la passerelle lus à l'usage, donc un changement ne demande pas
+de redémarrage ; une valeur de 0 ou moins signifie le défaut. Aucune n'est encore dans le registre des
+réglages : saisissez-en une par son nom (Réglages de la passerelle → Ajouter une clé) ou dans le fichier
+de configuration. Aucune n'a besoin d'être réglée.
+
+| Clé | Portée | Défaut | Ce qu'elle limite |
+| :--- | :--- | :--- | :--- |
+| `smsg.grpc.cdr.poll.millis` | chaque flux | `2000` (100 à 60000) | Combien de temps un flux à jour attend avant de chercher de nouveau des enregistrements. Le heartbeat part toutes les 10 secondes quelle que soit cette valeur |
+| `smsg.grpc.cdr.batch.max` | chaque lot | `500` (au plus 1000) | Le plus grand nombre de messages, et d'états finaux, dans un lot. Une plateforme peut en demander moins, pas plus |
+| `smsg.grpc.cdr.since.max.hours` | chaque nouveau flux | `48` (au plus 744) | Jusqu'où en arrière un flux sans curseur peut commencer ; aussi là où il commence quand la plateforme ne nomme aucune heure |
+| `smsg.grpc.cdr.read.timeout.millis` | chaque requête en base d'une lecture | `2000` (100 à 30000) | Combien de temps une requête peut tourner avant que la base de données l'arrête. Le flux attend alors et lit moins à la fois |
+| `smsg.grpc.cdr.reads.max` | chaque nœud de passerelle, tous flux et plateformes confondus | `2` (au plus 16) | Combien de lectures d'enregistrements tournent à la fois ; les autres attendent leur tour. Gardez-la sous la taille du pool en lecture seule, 4 |
+| `smsg.grpc.session.max.cdrstreams` | chaque session, sur chaque nœud | `2` | Combien de flux d'enregistrements une session peut garder ouverts. Au-delà : `RESOURCE_EXHAUSTED` (`TOO_MANY_CALLS`) |
+
+| Refus | Code gRPC | `ErrorDetail.code` |
+| :--- | :--- | :--- |
+| Une session de login, pas une session de plateforme | `PERMISSION_DENIED` | `PLATFORM_ONLY` |
+| Un curseur que cette passerelle n'a pas émis | `INVALID_ARGUMENT` | `BAD_CURSOR`, avec `field` |
+| Un `since` qui n'est pas une heure RFC 3339 | `INVALID_ARGUMENT` | `BAD_REQUEST`, avec `field` |
+| Une passerelle sans base de données | `FAILED_PRECONDITION` | `NO_DATABASE` |
+| Trop de flux sur la session, la connexion ou l'adresse | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` |
+| La base de données ne répond pas du tout — pas seulement lente —, y compris en cours de flux | `UNAVAILABLE` | `DB_UNAVAILABLE`, nouvel essai après 5 s |
+| La passerelle s'arrête | `UNAVAILABLE` | `SHUTTING_DOWN` |
+
+Un flux qui se termine pour l'une des trois dernières raisons reprend depuis les curseurs stockés ; rien
+n'est perdu. Les états finaux enregistrés avant le schéma 1.102.0 ne portent pas de compte et ne sont
+pas sur le flux.
 
 ## Métriques
 

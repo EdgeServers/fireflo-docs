@@ -89,6 +89,36 @@ Un login à unités n'est pas son parent sur l'API en libre-service.
 - Le devis de tarif, les transferts de crédit, les enregistrements de sender ID et de template et la
   liste des batches répondent `403` avec le code `UNITS_LOGIN`. Ils appartiennent au compte qui paie.
 
+## Où il peut envoyer
+
+À partir de **0.18.1**, les règles de tarif propres à un compte à unités disent où il peut envoyer.
+Elles ne le tarifent jamais — c'est le tarif de son parent qui le fait — et jusqu'à 0.18.1 elles étaient
+ignorées. Désormais :
+
+- **Un compte à unités sans règle de tarif propre** peut envoyer partout où le tarif de son parent fixe
+  un prix, comme avant.
+- **Un compte à unités ayant au moins une règle de tarif propre** ne peut envoyer que là où l'une de ces
+  règles correspond au produit et à la destination du message. Les montants des règles ne sont pas
+  utilisés.
+- **Tout le reste est refusé à la soumission**, avant tout débit et avant qu'aucune unité soit prise,
+  avec la réponse qu'obtient un client direct hors de son propre tarif : SMPP `0x418`, REST `UNRATED`,
+  gRPC `PERMISSION_DENIED` avec `UNRATED`, enregistré comme non tarifé. Cela vaut quoi que tarife le
+  parent et quoi que dise `smsg.rating.unrated.refuse`.
+
+C'est ainsi qu'une plateforme limite le client d'un revendeur aux pays qui lui sont permis : FireFlo
+OMNI écrit une règle par pays permis sur le compte à unités, et un tarif vide lève la restriction. Un
+devis de prix pour le compte à unités, et le testeur de messages du control panel, n'affichent aucun
+prix là où il ne peut pas envoyer.
+
+<Warning>
+**Une règle de tarif placée à la main sur un compte à unités était ignorée jusqu'à 0.18.1 et le
+restreint après la mise à jour.** Recherchez de telles règles avant de mettre à jour, et supprimez celles
+qui n'étaient pas voulues comme restriction.
+</Warning>
+
+Un pays dont les numéros se trouvent dans le préfixe d'un autre pays — le Canada dans `+1` — passe
+quand seul le pays plus large est permis, parce qu'une règle de tarif ne peut pas dire « non ».
+
 ## À quelle vitesse il peut envoyer
 
 Un compte à unités peut avoir sa propre limite de vitesse, en plus de celle de son parent. La plateforme

@@ -124,12 +124,17 @@ le `message_id` du premier envoi et `duplicate: true`, et rien n'est envoyé ni 
 
 Un envoi qui a été **refusé** libère sa référence, donc la requête corrigée peut la réutiliser. Les
 règles sont celles de REST, décrites en détail sous
-[Réessayer sans risque avec `client_ref`](/reference/api/send#retrying-safely-with-client_ref) — y
-compris l'unique faille étroite sur un cluster de passerelles.
+[Réessayer sans risque avec `client_ref`](/reference/api/send#retrying-safely-with-client_ref). À partir
+de 0.18.2, une référence ne produit jamais de seconde copie : un envoi dont la référence ne peut pas
+être vérifiée, ou dont le premier envoi est encore en cours après 6,5 secondes, est refusé en
+`UNAVAILABLE` avec `DB_UNAVAILABLE` et un délai de nouvel essai de 5 secondes ; réessayez-le avec le
+même `client_ref`.
 
-Cela compte surtout pour une réponse en particulier : `UNKNOWN` avec `OUTCOME_UNKNOWN`, où le message
-est peut-être en route. **Ne réessayez celle-ci qu'avec le même `client_ref`.** Voir
-[Erreurs et codes de statut](/developers/grpc/errors#outcome_unknown-retry-only-with-client_ref).
+`UNKNOWN` avec `OUTCOME_UNKNOWN` libère aussi la référence : à partir de 0.18.2, ce message a été
+refusé, remboursé et ne sera pas envoyé, donc un nouvel essai est un nouveau message. Sur les
+passerelles plus anciennes, il pouvait encore être en route, et seul un nouvel essai avec le même
+`client_ref` était sans risque. Voir
+[Erreurs et codes de statut](/developers/grpc/errors#outcome_unknown-refusé-et-sans-risque-à-réessayer).
 
 ## `SendStream`, plusieurs messages sur un flux
 

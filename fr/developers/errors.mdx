@@ -29,7 +29,7 @@ ce que votre client doit *faire*.
 | `415` | **Jamais** | Corrigez l'en-tête `Accept`. |
 | `429` | **Oui**, avec backoff | Transitoire par définition. |
 | `500` | **Oui**, une ou deux fois | Le débit a été inversé. Voir ci-dessous. |
-| `503` avec un `code` | **Oui**, après `Retry-After` | Celui de la passerelle elle-même : `CREDIT_PENDING` (à partir de 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `SHUTTING_DOWN` et d'autres. Rien n'a été débité. |
+| `503` avec un `code` | **Oui**, après `Retry-After` | Celui de la passerelle elle-même : `CREDIT_PENDING` (à partir de 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `DB_UNAVAILABLE`, `OUTCOME_UNKNOWN`, `SHUTTING_DOWN` et d'autres. Rien n'a été débité. Gardez le même `client_ref` lors du nouvel essai. |
 | `503` avec seulement un `message` | **Oui**, avec backoff | Celui de la passerelle aussi : une file pleine, ou (à partir de 0.17.2) trop de vos messages qui attendent déjà leur crédit. Rien n'a été débité. |
 | `502`, `504`, ou un `503` sans corps JSON FireFlo | **Oui** | Pas depuis la passerelle. C'est un proxy en amont. |
 
@@ -102,6 +102,28 @@ répondait pas pendant un instant.
 
 **Ce cas est transitoire : réessayez après le délai.** Un `402` est différent : le solde ne couvre
 pas le message, et réessayer n'y changera rien.
+</Accordion>
+
+<Accordion title="503 DB_UNAVAILABLE sur un envoi avec un client_ref">
+À partir de 0.18.2, un envoi portant un `client_ref` n'est jamais envoyé deux fois. Quand la passerelle
+ne peut pas vérifier si la référence a déjà été utilisée (sa base de données ne répond pas), ou qu'un
+premier envoi avec la même référence est encore en cours de transmission après 6,5 secondes, l'envoi
+est refusé en `503` avec le code `DB_UNAVAILABLE` et `Retry-After: 5`. Rien n'a été débité.
+
+**Réessayez avec la même référence après le délai.** Une fois le premier envoi terminé, le nouvel essai
+reçoit la réponse `200` avec son `messageId` et `duplicate: true`, ou est envoyé à nouveau si le
+premier a été refusé. Tant que la base de données de la passerelle est hors service, tout envoi portant
+un `client_ref` est refusé de cette façon ; un envoi sans référence ne l'est pas.
+</Accordion>
+
+<Accordion title="503 OUTCOME_UNKNOWN">
+La passerelle n'a pas pu confirmer à temps la transmission de votre message. À partir de 0.18.2, il a
+été refusé : le débit est rendu aussitôt, il ne sera pas envoyé et son `client_ref` est de nouveau
+libre, donc **un nouvel essai est sans risque** et constitue un nouveau message. Le `messageId` de la
+réponse désigne le message refusé.
+
+Avant 0.18.2, un tel message pouvait encore être envoyé et restait débité : ne le réessayez donc qu'avec
+le même `client_ref` si vous ne pouvez pas être sûr de la version qu'exécute votre fournisseur.
 </Accordion>
 
 <Accordion title="400 — Unknown argument: custom-tlvs">

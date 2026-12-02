@@ -85,6 +85,8 @@ plateforme et pour ces appels REST, qui exigent désormais un `ref` (dans le cor
 | `GET` | `/manage/accounts/{id}` |
 | `PUT` | `/manage/accounts/{id}/tags` (le `ref` était facultatif avant 0.17.3) |
 | `POST` | `/manage/quote`, quand il nomme un compte |
+| `DELETE` | `/manage/accounts/{id}/logins/{systemId}?ref=` — désactiver un login SMPP (à partir de 0.18.1, `400` `REF_REQUIRED` sans lui ; avant, un `400` sans code) |
+| `POST` | `/manage/accounts/{id}/logins/{systemId}/enable?ref=` — le réactiver (à partir de 0.18.1) |
 
 | Réponse | Quand |
 | :--- | :--- |
@@ -103,3 +105,58 @@ installation et mise à niveau. Un compte qui porte déjà une référence ne pe
 | Propriété | Portée | Défaut | Description |
 | :--- | :--- | :--- | :--- |
 | `smsg.manage.claim.enabled` | toute la passerelle | `true` | Depuis 0.17.3. Si une plateforme peut revendiquer un compte qui ne porte pas de référence. `false` refuse toute revendication avec `409`, en nommant la clé. Réglez-le quand chaque plateforme a revendiqué les comptes qu'elle gère. |
+
+### Désactiver et réactiver un login SMPP
+
+À partir de 0.18.1, **désactiver un login met fin à ses sessions en cours.** La passerelle qui reçoit le
+changement ferme aussitôt les sessions bindées avec ce login, et chaque autre nœud ferme les siennes à
+sa vérification de configuration suivante ; le journal affiche `credential.switched_off`. Cela vaut
+quelle que soit la façon dont le login est désactivé : `disableLogin` de l'API plateforme,
+`DELETE /manage/accounts/{id}/logins/{systemId}`, l'API revendeur, l'interrupteur de login du panneau
+de contrôle, ou l'archivage du compte. Avant 0.18.1, un client déjà bindé restait connecté jusqu'à ce
+qu'il fasse lui-même un unbind. Désactiver un compte entier ne change pas : les binds déjà ouverts
+restent en place jusqu'à ce qu'ils tombent.
+
+**Le réactiver** — `enableLogin` de l'API plateforme (capacité `login_enable`) ou
+`POST /manage/accounts/{id}/logins/{systemId}/enable?ref=`, qui répond `204` — annule la
+désactivation. Le login revient avec le même system id et le même mot de passe, donc le client SMPP du
+client se binde de nouveau comme avant. La passerelle qui reçoit l'appel accepte le bind suivant
+aussitôt, sans redémarrage ; les autres nœuds suivent à leur vérification de configuration suivante.
+L'appeler pour un login déjà actif ne change rien et réussit quand même.
+
+| Réponse | Quand |
+| :--- | :--- |
+| `404` | Le compte ou le login n'existe pas, le login a été supprimé, ou le compte porte la référence d'une autre plateforme |
+| `409`, code `SYSTEM_ID_TAKEN` | Un autre login a reçu le même system id pendant que celui-ci était désactivé |
+| `409` | Le compte est archivé |
+| `400`, code `REF_REQUIRED` | Pas de `ref` |
+
+Un client qui a continué à retenter son bind pendant que le login était désactivé peut être mis en
+pause jusqu'à 30 secondes par le back-off de bind après la réactivation du login ; cela se résout de
+soi-même.
+
+### Examiner un compte avant une revendication
+
+À partir de 0.18.0, une plateforme peut examiner un compte avant de le revendiquer, par `peekAccount`
+de l'API plateforme (capacité `account_peek`), sans rien changer. Il montre ce qu'une revendication
+reprendrait : si le compte est celui de l'appelant ou sans propriétaire, son libellé, son parent et sa
+devise, son solde, son crédit libre et réservé, les produits que nomment ses logins, ses logins — type,
+system id et si chacun est actif, jamais un mot de passe ni une clé — et ses étiquettes. Il est refusé
+exactement là où la revendication elle-même le serait : un compte qu'une autre plateforme détient, ou
+tout compte non marqué tant que `smsg.manage.claim.enabled` vaut `false`, ne montre rien. Un compte
+dont le solde a été stocké sans devise n'en montre aucune.
+
+### Capacités
+
+Les `capabilities` de l'endpoint de statut, et la table `api` de `/ops/health`, nomment ce qu'une
+passerelle sait faire. Celles qu'a ajoutées 0.18.x, chacune toujours annoncée sur une passerelle qui la
+possède :
+
+| Capacité | Depuis | Ce qu'elle indique |
+| :--- | :--- | :--- |
+| `grpc_cdr` | 0.18.0 | Une session de plateforme peut suivre en flux les enregistrements de messages de ses comptes — voir [Faire tourner l'API gRPC](/platform/operations/grpc#enregistrements-de-messages-pour-une-plateforme) |
+| `account_peek` | 0.18.0 | `peekAccount` est disponible |
+| `login_enable` | 0.18.1 | `enableLogin` et son jumeau REST sont disponibles, et désactiver un login met fin à ses sessions |
+
+Une plateforme qui constate qu'une capacité manque laisse la fonction de côté : FireFlo OMNI, par
+exemple, ne désactive aucun login sur une passerelle sans `login_enable`.

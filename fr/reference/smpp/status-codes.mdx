@@ -12,8 +12,8 @@ la liste.**
 | `0x402` | `STATUS_INSUFFICIENT_CREDIT` | Le compte a un crédit insuffisant — solde prépayé épuisé, ou limite de crédit postpayée atteinte. |
 | `0x403` | `STATUS_NO_UNITS` | À partir de 0.16.0. Un login d'un [compte à unités](/platform/billing/units-accounts) n'a plus d'unités de son produit. Rien n'a été facturé. La valeur par défaut de `conf.status.noUnits`, réglable par listener. |
 | `0x40F` | `STATUS_INVALID_PRODUCT` | Refusé au **bind**, pas à la soumission : le produit résolu est vide, ou ne nomme aucune ligne activée dans `app_product`. Uniquement quand `conf.product.required` est activé. |
-| `0x418` | `STATUS_NO_RATE` | Le message n'a correspondu à aucune règle de tarif vente. Uniquement quand `smsg.rating.unrated.refuse` est activé ; sinon il est accepté et rien n'est facturé. |
-| `0x14` | `ESME_RMSGQFUL` | La file du routeur ou la file entrante de ce listener est à sa limite (uniquement quand `smsg.queue.capacity` ou `inQueue.capacity` est réglé ; les deux valent illimité par défaut). À partir de 0.17.2, aussi trop de messages du compte qui attendent déjà leur crédit (`creditQueueFull` : 10 000 par compte, 100 000 par passerelle). Rien n'a été facturé. |
+| `0x418` | `STATUS_NO_RATE` | Le message n'a correspondu à aucune règle de tarif vente. Uniquement quand `smsg.rating.unrated.refuse` est activé ; sinon il est accepté et rien n'est facturé. À partir de 0.18.1, aussi un login d'un [compte à unités](/platform/billing/units-accounts#où-il-peut-envoyer) ayant des règles de tarif propres, qui envoie là où aucune d'elles ne correspond, quoi que dise cette clé. Rien n'a été facturé et aucune unité n'a été prise. |
+| `0x14` | `ESME_RMSGQFUL` | La file du routeur ou la file entrante de ce listener est à sa limite (uniquement quand `smsg.queue.capacity` ou `inQueue.capacity` est réglé ; les deux valent illimité par défaut). À partir de 0.17.2, aussi trop de messages du compte qui attendent déjà leur crédit (`creditQueueFull` : 10 000 par compte, 100 000 par passerelle). À partir de 0.18.2, sur le backbone Kafka, aussi un envoi dont la transmission au broker n'a pas été confirmée à temps (`outcomeUnknown`) : répondu sans identifiant de message, son débit et ses unités rendus aussitôt, et jamais envoyé. Avant 0.18.2, cette réponse portait un identifiant de message, conservait le débit, et le message pouvait encore être envoyé. Rien n'a été facturé. |
 | `0x58` | `ESME_RTHROTTLED` | Au-delà d'un plafond de messages par seconde, celui du login ou du compte. À partir de 0.17.2, aussi un compte approvisionné dont le crédit n'a pas été confirmé dans la limite d'attente (`creditPending`, voir [Crédit prépayé](/platform/billing/prepaid-credit#attente-de-crédit)). Rien n'a été facturé. Le cas du crédit est la valeur par défaut de `conf.status.creditPending`, réglable par listener ; avant 0.17.2, il répondait `0x14`. |
 
 ## Ce que chacun n'est délibérément pas
@@ -41,6 +41,13 @@ Pour un login à unités, `0x402` signifie que le crédit de son **parent** est 
 un back-off et renvoie. Ce sont les refus ici qu'un client *devrait* réessayer : une file pleine, une
 file d'attente de crédit pleine, un plafond de débit et un crédit non confirmé à temps se résolvent
 tous d'eux-mêmes.
+
+**À partir de 0.18.2, un envoi refusé n'est jamais envoyé, et aucun `submit_sm_resp` de refus ne porte d'identifiant de message.** Avant 0.18.2, un
+`0x14` pour une transmission que le broker n'avait pas confirmée portait l'identifiant du message, et le
+message pouvait encore partir, si bien qu'un client qui le renvoyait — comme il le doit — pouvait
+l'envoyer deux fois et payer deux fois. Dans 0.18.2, un envoi dont le `submit_sm_resp` n'a pas pu être
+écrit parce que la session s'était fermée n'est pas envoyé non plus, et son débit est rendu
+(`answerUndelivered`), sauf s'il était déjà parti.
 
 **`0x40F` porte un code et deux lignes WARN distinctes** — produit vide versus nom inconnu. Le
 client ne voit jamais que le nombre, donc le log est où on les distingue.

@@ -1,6 +1,6 @@
 ---
 title: "Erreurs et codes de statut"
-description: "Chaque refus avec statut REST, code gRPC et code ErrorDetail côte à côte, que faire pour chacun — et pourquoi OUTCOME_UNKNOWN est UNKNOWN plutôt qu'UNAVAILABLE."
+description: "Chaque refus avec statut REST, code gRPC et code ErrorDetail côte à côte, que faire pour chacun — et ce que signifie OUTCOME_UNKNOWN à partir de 0.18.2."
 ---
 
 Chaque refus porte un **`ErrorDetail`** dans les détails du statut, et il dit ce qu'aurait répondu
@@ -28,7 +28,7 @@ Sur un [`SendStream`](/developers/grpc/sending#sendstream-many-messages-on-one-s
 | `code` | Le code d'erreur, comme dans le tableau ci-dessous. |
 | `message` | Le message d'erreur REST, mot pour mot. C'est aussi le message de statut gRPC. |
 | `retry_after_seconds` | Quand un retry aide : combien de temps attendre, comme le `Retry-After` de REST. |
-| `message_id` | `OUTCOME_UNKNOWN` uniquement : le message qui est peut-être en route. |
+| `message_id` | `OUTCOME_UNKNOWN` uniquement : l'identifiant qu'aurait eu le message refusé. À partir de 0.18.2, il n'est jamais envoyé. |
 | `field` | `INVALID_ARGUMENT` uniquement : le champ de la requête en cause, tel que nommé dans le proto. |
 
 **Branchez sur `code`, pas sur `message`.** Le message est destiné à une personne qui lit un log et
@@ -59,7 +59,8 @@ même délai, pour les bibliothèques clientes qui le respectent.
 | La passerelle redémarre | 503 | `UNAVAILABLE` | `SHUTTING_DOWN` | 5 s | Reconnectez-vous, refaites Login, réessayez. |
 | L'opérateur de la destination est engorgé / non connecté | 503 | `UNAVAILABLE` | `VENDOR_BACKLOG` / `VENDOR_UNAVAILABLE` | 30 s | Réessayez après le délai. |
 | La base de données de la passerelle ne suit pas | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Réessayez après le délai. |
-| **La transmission n'a pas répondu ; le message a peut-être été envoyé** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, avec `message_id` | 5 s, pas de `RetryInfo` | **Ne réessayez qu'avec le même `client_ref`.** Voir ci-dessous. |
+| Votre `client_ref` n'a pas pu être vérifié, ou un premier envoi avec lui est encore en cours après 6,5 s (à partir de 0.18.2) | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Réessayez après le délai **avec le même `client_ref`**. Rien n'a été débité. Une fois le premier envoi terminé, le nouvel essai reçoit sa réponse. |
+| **La transmission n'a pas répondu** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, avec `message_id` | 5 s, pas de `RetryInfo` | À partir de 0.18.2, refusé, remboursé et jamais envoyé : réessayez. Avant 0.18.2, ne réessayez qu'avec le même `client_ref`. Voir ci-dessous. |
 | Accepté et n'a pas pu être mis en file | 500 | `INTERNAL` | `CANNOT_SEND` | — | Tout débit est inversé. Réessayez avec le même `client_ref`. |
 | Un message au-delà de la limite de taille | — | `RESOURCE_EXHAUSTED` | aucun — levé par le transport | — | Envoyez-le plus petit. |
 | Trop d'appels ouverts : flux de reçus, pulls ou flux d'envoi sur une session, appels sur une connexion, ou appels longs depuis une adresse (depuis 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Fermez les appels dont vous n'avez plus besoin, ou partagez un seul flux. Les défauts sont 4 `Subscribe`, 8 `Pull` et 16 `SendStream` par session. |
@@ -73,22 +74,30 @@ fermez-en. Sans aucun `ErrorDetail`, la requête était trop grande et ne réuss
 jamais telle quelle.
 </Tip>
 
-## `OUTCOME_UNKNOWN`, réessayer uniquement avec `client_ref`
+## `OUTCOME_UNKNOWN`, refusé et sans risque à réessayer
+
+La passerelle n'a pas pu confirmer à temps la transmission du message.
+
+**À partir de 0.18.2, le message est refusé.** Son débit est rendu aussitôt, il n'est jamais envoyé —
+même s'il atteint plus tard la file de la passerelle — et son `client_ref` est libéré. Un nouvel essai,
+avec ou sans le même `client_ref`, est un nouveau message, et il est sans risque. Le `message_id` du
+détail désigne le message refusé.
 
 <Warning>
-**`OUTCOME_UNKNOWN` est `UNKNOWN`, pas `UNAVAILABLE`, à dessein.** Le message est peut-être en route et
-a été débité. De nombreuses bibliothèques clientes gRPC réessaient `UNAVAILABLE` automatiquement — ce
-qui ici l'enverrait deux fois.
+**Avant 0.18.2, le message pouvait encore être en route, et restait débité.** C'est pourquoi le code est
+`UNKNOWN` et non `UNAVAILABLE` : de nombreuses bibliothèques clientes gRPC réessaient `UNAVAILABLE`
+automatiquement, ce qui sur ces passerelles l'enverrait deux fois. Le code est inchangé à partir de
+0.18.2, donc aucun client n'a à modifier la façon dont il le traite.
 
-Ne réessayez un `UNKNOWN` **qu'avec le même `client_ref`**. Si la première tentative est passée, vous
-récupérez son `message_id` avec `duplicate: true` et rien n'est renvoyé. Si elle n'est pas passée, le
-retry l'envoie. Sans `client_ref`, il n'y a pas de retry sûr : le `message_id` du détail est celui à
-surveiller sur un accusé.
+Là où vous ne pouvez pas être sûr que votre fournisseur exécute 0.18.2 ou plus récent, ne réessayez un
+`UNKNOWN` **qu'avec le même `client_ref`** : si la première tentative est passée, vous récupérez son
+`message_id` avec `duplicate: true`, et si elle n'est pas passée, le nouvel essai l'envoie. À partir de
+0.18.2, ce même essai est simplement un nouveau message.
 </Warning>
 
 Pour la même raison, si vous configurez une politique de retry dans votre bibliothèque cliente (un
 `retryPolicy` de service config gRPC), listez-y `UNAVAILABLE` et `RESOURCE_EXHAUSTED` et **jamais**
-`UNKNOWN`.
+`UNKNOWN`. Réessayez un `UNKNOWN` dans votre propre code, avec le même `client_ref`.
 
 ## Les sessions et l'API elle-même
 

@@ -38,6 +38,22 @@ Ne réagissez pas en ouvrant plus de sessions. La limite est par compte, pas par
 coûte donc des créneaux de connexion et ne change rien.
 </Accordion>
 
+<Accordion title="J'ai reçu ESME_RMSGQFUL (20) ; puis-je renvoyer sans risque ?">
+Oui. `0x14` signifie que la passerelle n'a pas pu prendre le message à ce moment-là : une file pleine,
+trop de vos messages en attente de crédit ou, à partir de la passerelle 0.18.2, une transmission
+interne à la passerelle qui n'a pas été confirmée à temps. Rien n'a été débité et le message ne sera pas
+envoyé, renvoyez-le donc après une pause.
+
+À partir de 0.18.2, aucun refus ne porte d'identifiant de message. Sur les passerelles antérieures, un
+`0x14` pour une transmission non confirmée pouvait en porter un, et ce message pouvait encore être
+envoyé, si bien qu'un renvoi pouvait arriver deux fois.
+
+Il en va de même si votre session se ferme avant que vous ayez lu un `submit_sm_resp` : à partir de
+0.18.2, un message dont la réponse n'a pas pu vous parvenir n'est ni envoyé ni débité, sauf s'il était
+déjà parti. Le renvoyer après vous être reconnecté est généralement la bonne chose à faire ; dans le
+rare cas où il était déjà parti, le téléphone le reçoit deux fois.
+</Accordion>
+
 <Accordion title="Mon bind est refusé mais les identifiants sont bons">
 Habituellement une limite, et habituellement de votre fait : **une session stale comptée contre
 votre plafond par utilisateur**.

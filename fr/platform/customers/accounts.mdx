@@ -87,8 +87,10 @@ compte soit en détient d'autres soit appartient à un.
 sondage de configuration (30 secondes par défaut), et personne ne peut se connecter au portail pour
 lui. Les binds déjà ouverts restent en place jusqu'à ce qu'ils tombent.
 
-Pour arrêter un login plutôt que tout le compte, désactivez ce **login**. Pour arrêter la dépense,
-utilisez le solde.
+Pour arrêter un login plutôt que tout le compte, désactivez ce **login**. À partir de 0.18.1, cela
+met aussi fin aux sessions SMPP en cours du login, sur chaque nœud, en un sondage de configuration ;
+auparavant, un client déjà bindé restait connecté jusqu'à ce qu'il fasse un unbind. Pour arrêter la
+dépense, utilisez le solde.
 </Warning>
 
 Pour retirer un compte définitivement, **archivez-le** avec **Archive** au bas de l'onglet Settings.
