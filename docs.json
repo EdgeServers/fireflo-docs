@@ -160,7 +160,8 @@
                   "platform/troubleshooting/refusals",
                   "platform/troubleshooting/vendor-rejections",
                   "platform/troubleshooting/binds-and-listeners",
-                  "platform/troubleshooting/callbacks"
+                  "platform/troubleshooting/callbacks",
+                  "platform/troubleshooting/vendor-reads-its-queue-again"
                 ]
               },
               {
@@ -466,7 +467,8 @@
                   "fr/platform/troubleshooting/refusals",
                   "fr/platform/troubleshooting/vendor-rejections",
                   "fr/platform/troubleshooting/binds-and-listeners",
-                  "fr/platform/troubleshooting/callbacks"
+                  "fr/platform/troubleshooting/callbacks",
+                  "fr/platform/troubleshooting/vendor-reads-its-queue-again"
                 ]
               },
               {
@@ -771,7 +773,8 @@
                   "es/platform/troubleshooting/refusals",
                   "es/platform/troubleshooting/vendor-rejections",
                   "es/platform/troubleshooting/binds-and-listeners",
-                  "es/platform/troubleshooting/callbacks"
+                  "es/platform/troubleshooting/callbacks",
+                  "es/platform/troubleshooting/vendor-reads-its-queue-again"
                 ]
               },
               {
@@ -1076,7 +1079,8 @@
                   "pt/platform/troubleshooting/refusals",
                   "pt/platform/troubleshooting/vendor-rejections",
                   "pt/platform/troubleshooting/binds-and-listeners",
-                  "pt/platform/troubleshooting/callbacks"
+                  "pt/platform/troubleshooting/callbacks",
+                  "pt/platform/troubleshooting/vendor-reads-its-queue-again"
                 ]
               },
               {

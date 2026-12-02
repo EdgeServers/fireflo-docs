@@ -1,0 +1,114 @@
+---
+title: "A vendor reads its queue again"
+description: "Four log lines from 0.18.3 that appear when a vendor reads its Kafka queue from an old position, what each one means, and what to do."
+---
+
+From 0.18.3, on the Kafka backbone only. When a vendor's saved position in Kafka is lost or reset, the
+vendor reads its queue again from an older point. The gateway checks each message it reads again
+against the call records, and drops the ones that were already sent. These four log lines, all at
+WARN, tell you it is happening. Why it happens and what the check does is on
+[Queues and retries](/platform/routing/queues-and-retries#when-a-vendor-reads-its-kafka-queue-again).
+
+| Log line | Means | What to do |
+| :--- | :--- | :--- |
+| `kafka.vendor.replay.dropped` | Messages read again were already sent, ended or closed out, and were dropped | A few after a restart: nothing. Many, or a growing count: find out why the vendor lost its position |
+| `kafka.vendor.replay.verify.failed` | Messages read again could not be checked because the database did not answer | Fix the database. Nothing is sent or refunded meanwhile |
+| `vendor.expired.skipped` | An expired message read again was not refunded, because it was sent | The same as for `kafka.vendor.replay.dropped` |
+| `kafka.vendor.headofline.stuck` | One message held the vendor's position for too long and was put back at the end of its queue | Nothing, usually. Send the line to support if it repeats |
+
+## `kafka.vendor.replay.dropped`
+
+```text
+kafka.vendor.replay.dropped worker=… partition=[…] records=N total=N
+```
+
+The vendor read messages it may have sent before, and the call records say each one was already
+accepted by this vendor, already ended, or already closed out. They were dropped: **not sent again, not
+expired, not refunded, no receipt**. The line is written at most once every ten seconds; `records` is
+the count since the last line and `total` the count so far. The metric
+`fireflo_kafka_vendor_replay_dropped_total`, per vendor, counts every drop.
+
+**A few right after a restart or a rebalance are normal.** They are the messages the previous run had
+in hand when it stopped.
+
+**A large or growing count** means the vendor is reading its queue from an old position. Look at its
+consumer group on the broker:
+
+```bash
+kafka-consumer-groups.sh --bootstrap-server <broker> --describe --group fireflo-vendor-<worker>
+```
+
+A `CURRENT-OFFSET` far behind `LOG-END-OFFSET` while the vendor is sending normally is the re-read. It
+clears itself at the speed of the check, without sending or refunding anything; nothing needs doing.
+While it lasts, the vendor's lag counts as backlog, so customers may be refused `vendorBacklog` for
+that vendor until it has caught up.
+
+Then find out why the group lost its position: a broker restarted without its saved positions, an
+operator reset them, or a `kafka.vendor.headofline.stuck` line below.
+
+## `kafka.vendor.replay.verify.failed`
+
+```text
+kafka.vendor.replay.verify.failed worker=… partitions=[…] records=N
+```
+
+The messages read again could not be checked, because the database did not answer. They are not
+taken: the partition waits five seconds and tries again. **Nothing is sent or refunded while this
+lasts.** Fix the database; the vendor carries on by itself once it answers.
+
+## `vendor.expired.skipped`
+
+```text
+vendor.expired.skipped worker=…
+```
+
+An expired message read again was **not refunded**, because the call records say it was sent. Before
+0.18.3 it would have been refunded and given an EXPIRED receipt. Written at most once every ten
+seconds. This also covers a vendor that no gateway node is running. The cause is the same as for
+`kafka.vendor.replay.dropped`.
+
+## `kafka.vendor.headofline.stuck`
+
+```text
+kafka.vendor.headofline.stuck worker=… partition=N offset=N heldFor=Ns state=… serial=… part=N settledBehind=N
+```
+
+One message held its partition's saved position for longer than
+`smsg.kafka.vendor.headofline.seconds` (300 seconds by default) while `settledBehind` messages behind it
+were sent. Left alone, the position would never move, and a restart would read all of them again. The
+line is written once per message and ends with what the gateway did:
+
+- **put back at the end of the queue** (*let go of and produced again at the tail of the topic*): the
+  message is checked against the call records before it is sent, and the saved position moves on once
+  the broker has the copy. Counted in `fireflo_kafka_vendor_headofline_stuck_total`.
+- **left as it is**: the message waits for the broker to accept a hand-off (to the router, a retry or
+  the dead-letter queue), which is retried until the broker takes it. Check the broker.
+
+`state` says where the message was when it stopped: `in-hand` (the vendor took it and never finished
+with it), `queued` or `handed-on`. It adds `awaiting-answers=k/n` when the message was waiting for the
+vendor's answers, and `adopted-redeliveries=N` when the same message arrived again meanwhile.
+
+One such line now and then needs nothing. If it repeats, send the line, with the gateway version, to
+**support@fireflo.au**: it shows why the message stopped. Setting the key to `0` turns this recovery off
+(restart to apply); see [Limits](/reference/config/limits#kafka-vendor-queues).
+
+## The two metrics
+
+| Metric | Counts |
+| :--- | :--- |
+| `fireflo_kafka_vendor_replay_dropped_total` | Messages read again and dropped because they were already sent, ended or closed out. Per vendor |
+| `fireflo_kafka_vendor_headofline_stuck_total` | Messages that held a vendor's position too long and were put back at the end of its queue |
+
+A sudden jump in the first after a broker or gateway restart is the sign that a vendor lost its
+position.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Queues and retries" icon="rotate" href="/platform/routing/queues-and-retries#when-a-vendor-reads-its-kafka-queue-again">
+    What happens when a vendor's position is lost, before and from 0.18.3.
+  </Card>
+  <Card title="Limits" icon="gauge" href="/reference/config/limits#kafka-vendor-queues">
+    `smsg.kafka.vendor.headofline.seconds`.
+  </Card>
+</CardGroup>

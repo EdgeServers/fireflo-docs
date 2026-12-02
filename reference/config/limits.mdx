@@ -125,6 +125,28 @@ the default. The refusal names the key. A reseller already above a cap keeps wha
 add more until the key is raised. The minute is counted on each node, so in a cluster a reseller can
 make this many writes on every node.
 
+## Kafka vendor queues
+
+From 0.18.3. Kafka backbone only; a gateway on the in-memory queue ignores it.
+
+| Property | Scope | Default | What it limits |
+| :--- | :--- | :--- | :--- |
+| `smsg.kafka.vendor.headofline.seconds` | global (the whole gateway, every vendor) | `300` | How long, in seconds, the first unfinished message of a vendor's Kafka partition may hold that vendor's saved position while the messages behind it are sent. Past it the gateway logs the message once (`kafka.vendor.headofline.stuck`, with where it stopped), puts it back at the end of the vendor's queue, checks it against the call records before it is sent, and lets the saved position move on. `0` turns the check off; a negative value stops the gateway from starting. Read at start: restart to change. |
+
+**Why it exists.** A vendor's saved position in Kafka can only move past messages that are finished.
+One message that never finishes holds it in place while everything behind it is sent, and a restart
+then reads all of that again. Before 0.18.3 only an idle vendor was repaired; a busy one kept sending
+while its position stood still.
+
+**What it does not do.** A vendor that is held or paused is left alone, and so is a message waiting
+for the broker to accept a hand-off (to the router, a retry or the dead-letter queue): that hand-off is
+retried until the broker takes it.
+
+The key is not listed on the control panel's Gateway settings page. The gateway reads it from the
+settings table or the configuration file all the same: add it by name (Gateway settings → Add a key)
+or in the file. What the log line means is in
+[A vendor reads its queue again](/platform/troubleshooting/vendor-reads-its-queue-again).
+
 ## Product and rating refusals
 
 Three switches, **all off by default**, that turn a quiet misconfiguration into a loud one.

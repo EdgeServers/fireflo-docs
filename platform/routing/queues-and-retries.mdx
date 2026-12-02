@@ -114,3 +114,62 @@ When the broker goes away, REST falls back to the in-process queue and keeps wor
 nothing errors, throughput is unchanged. Alert on `amqp.bridge.degraded`, or a broker can be down for
 days while every dashboard looks healthy.
 </Warning>
+
+## When a vendor reads its Kafka queue again
+
+On the Kafka backbone each vendor has its own queue on the broker, and the broker keeps the vendor's
+**saved position** in it: how far the vendor has finished. After a restart the vendor carries on from
+there. If that position is lost or reset — the broker lost it after a storage fault, someone reset it
+by hand, or one unfinished message held it back for longer than the queue keeps its messages — the
+vendor starts again from the oldest message the broker still keeps. Every message after that point is
+read a second time, and most of them were sent days ago.
+
+**Before 0.18.3** the gateway treated those messages as new:
+
+- a message older than the 24-hour vendor expiry was closed out as **EXPIRED**: refunded, with an
+  EXPIRED receipt to the customer, although it had been sent;
+- a younger one was **sent a second time**;
+- while it worked through them, the vendor showed a backlog of millions and customers were refused
+  `vendorBacklog`.
+
+On one production gateway on 2026-12-02 that refunded 2,896,275 messages that had been sent.
+
+**From 0.18.3** every message that may have been sent before is checked against the call records
+before the vendor does anything with it. The gateway asks once for a whole batch, so a large re-read is
+cleared in seconds to minutes. A message is **dropped** — not sent, not refunded, no receipt, no new
+call record — when:
+
+- this vendor already accepted it (a `cdr_submit` row for this vendor with status 0; a refused attempt,
+  or an attempt at another vendor, does not count), or
+- it already ended (a `cdr_final` row), or
+- it was already closed out (a row in `vendor_queue_expiry`).
+
+Messages older than two days are looked up in the archive views. Each drop is counted in
+`fireflo_kafka_vendor_replay_dropped_total` and logged as `kafka.vendor.replay.dropped`.
+
+**When the database does not answer**, the messages in question are not taken. They wait and are
+checked again every five seconds (`kafka.vendor.replay.verify.failed`). Nothing that may have been
+sent is sent or refunded without the check.
+
+**The expiry step asks the same question** before it refunds, including for a vendor that no gateway
+node is running. A message the call records say was sent is passed over without a refund
+(`vendor.expired.skipped`).
+
+**One stuck message no longer holds the position for good.** When the first unfinished message of a
+vendor's partition stays unfinished for `smsg.kafka.vendor.headofline.seconds` (300 by default) while
+the messages behind it are sent, the gateway logs it once (`kafka.vendor.headofline.stuck`), puts it
+back at the end of the vendor's queue, where it is checked as above before it is sent, and lets the
+saved position move on. Before 0.18.3 only an idle vendor was repaired this way. See
+[Limits](/reference/config/limits#kafka-vendor-queues).
+
+What the check cannot see:
+
+- **A long message is judged by its first part.** If the gateway crashes in the instant between part 1
+  being accepted and the other parts going out, those parts are not sent after a re-read.
+- **A message re-routed to another vendor** and accepted there is not recognised at the first vendor,
+  and may be sent there again. It is charged once.
+- **Call records not yet written.** A record still waiting in the gateway's local write-behind log
+  right after a restart is not seen, so a message sent in the last moments before a restart can still
+  be sent again. It is charged once.
+
+What to do when it happens: [A vendor reads its queue again](/platform/troubleshooting/vendor-reads-its-queue-again).

@@ -25,6 +25,7 @@ The current pair is <Versions />.
 
 | Gateway | Control panel | Date | What the release was about |
 | :--- | :--- | :--- | :--- |
+| **0.18.3** | 0.18.3.0 | 2026-12-03 | **A vendor that reads its Kafka queue again no longer refunds, expires or resends messages it already sent.** Only the Kafka backbone is affected. When a vendor's saved position in Kafka is lost or reset, the vendor reads its queue again from an older point. Up to 0.18.2, every message read again that was older than the 24-hour vendor expiry was closed out as EXPIRED, refunded and given an EXPIRED receipt, although it had been sent; every younger one was sent a second time. On one production gateway on 2026-12-02 that refunded 2,896,275 sent messages after a broker restart. *A message read again is checked first.* The gateway asks the call records about every message that may have been sent before. One that this vendor already accepted, that already ended, or that was already closed out is dropped: not sent, not refunded, no receipt (`kafka.vendor.replay.dropped`). When the database does not answer, those messages are held and asked about again every five seconds; nothing is sent unchecked. The expiry step asks the same question before it refunds. *One unfinished message no longer holds a busy vendor's position for good:* after `smsg.kafka.vendor.headofline.seconds` (new, default 300, `0` = off) it is logged, put back at the end of the vendor's queue and checked before it is sent. **No migration** (schema stays 1.135.0): update from 0.18.2 without `--migrate`, gateway first; rollback is the 0.18.2 binary alone. The control panel changes only its version. Nothing needs doing; read “Upgrading to 0.18.3” below for the new log lines. |
 | **0.18.2** | 0.18.2.0 | 2026-12-02 | **A refused submit is never sent and never charged, and a send carrying a `client_ref` is never sent twice.** Found in a load test whose disk stalled; only the Kafka backbone is affected, because the in-memory queue never leaves a hand-off unanswered. *A hand-off the broker did not confirm is cancelled.* When the broker does not confirm a submit within its 10-second delivery timeout, the submit's money and units go back at once, before the answer, instead of after 26 hours, and the message is dropped if the broker writes it late. SMPP answers `0x14` with no message id, like every other refusal; it used to carry the id and keep the charge, and the message could still be sent, so a client that retried got it twice and paid twice. REST (`503` `OUTCOME_UNKNOWN`) and gRPC (`UNKNOWN`) keep their answers, and the `client_ref` is freed, so a retry is a new message. Recorded as `outcomeUnknown`. *A submit whose OK could not reach the customer* — the SMPP session closed before the answer — is cancelled the same way and refunded (`answerUndelivered`); one the gateway had already sent stays charged. *A send with a `client_ref` fails closed.* When the gateway cannot check the reference, or a first send under it is still in flight after 6.5 seconds, it is refused with the retryable `DB_UNAVAILABLE` (REST `503` with `Retry-After: 5`; recorded `clientRefUnchecked` and `clientRefInFlight`) where it used to send a second copy; once the first send has finished, a retry gets its answer. Every refund of a cancelled submit is taken once, across restarts and nodes, and one the database could not take at once is settled within about 15 minutes. The control panel's Refused page names the four reasons. **Migration 1.135.0** (one nullable column and an index on it, nothing rewritten; no new key): update with `--migrate`, gateway first; rollback is the 0.18.1 binary, which runs against 1.135.0. **While the gateway's database is down, every send carrying a `client_ref` is refused, retryably: read “Upgrading to 0.18.2” below.** |
 | **0.18.1** | 0.18.1.0 | 2026-12-01 | **A platform can switch an SMPP login back on, a switched-off login no longer stays connected, and a reseller's customer is kept to its own countries.** *Switching a login back on:* the platform API's `enableLogin` (capability `login_enable`) and the signed `POST /manage/accounts/{id}/logins/{systemId}/enable` undo switching a login off, with the same system id and password; the next bind is accepted at once, with no restart. *Switching a login off ends its live sessions*, however it is switched off — the platform API, the reseller API, the control panel's login switch or an archive — on the gateway that takes the change at once and on every other node at its next configuration check (`credential.switched_off` in the log). Before, a bound client stayed connected until it unbound. Switching a whole account off is unchanged. REST `DELETE /manage/accounts/{id}/logins/{systemId}` without a `ref` answers `400` `REF_REQUIRED`. *A units account's own rate rules now restrict it.* They never priced it, and were ignored; now a units account with any rate rule of its own may send only where one of them matches the product and destination, and anything else is refused before anything is charged or any unit taken: SMPP `0x418`, REST `UNRATED`, recorded as unrated. The reseller's tariff still sets the price. **No migration** (schema stays 1.134.0, no new key): update without `--migrate`, gateway first; rollback is the 0.18.0 binary. The control panel changes only its version. **Check before updating: a rate rule placed by hand on a units account starts restricting it.** |
 | **0.18.0** | 0.18.0.0 | 2026-11-30 | **A platform can follow every message of its accounts over one gRPC stream, and look at an account before it takes it over.** *Message records over gRPC* (`CdrService.Subscribe`, capability `grpc_cdr`, platform sessions only): one record per message for every account the platform holds, however it came in — sender, recipient, the price charged and how it ended — with final states that arrive later on the same stream. Never the message text, never the vendor cost. It is not a queue: each batch carries two cursors, and a platform that sends them back after a break resumes where it stopped; a record may come twice, never not at all. Reads are bounded to a day of history at a time, run on the read-only database pool, at most two at once per node, and a slow read makes the stream wait and read less rather than end (`grpc.cdr.read.slow`, `grpc.cdr.read.recovered`). *A look before a claim* (`peekAccount`, capability `account_peek`): an account's balance, products, logins (never a password or key) and tags, changing nothing, refused exactly where a claim would be. Also: a scheduled REST batch no longer starts up to a millisecond early. Six new configuration keys (`smsg.grpc.cdr.*`, `smsg.grpc.session.max.cdrstreams`), every default fit as it is. **No migration** (schema stays 1.134.0): update without `--migrate`, gateway first; rollback is the 0.17.3 binary. The control panel changes only its version. Nothing changes until a platform uses the new calls. |
@@ -125,6 +126,47 @@ does not.
 each release after it closed something the previous one exposed — a segment billing defect, then the
 template matching it depended on, then the placeholder grammar, then the postpaid work, then three
 defects on the credit path. Releases cluster when a seam is being worked; that is what it looks like.
+
+## Upgrading to 0.18.3
+
+0.18.3 carries **no migration**: the schema stays 1.135.0. From 0.18.2, update with
+`fireflo-install update`, without `--migrate`, the gateway first and then the control panel. Control
+panel 0.18.3.0 differs from 0.18.2.0 in its version only. Rolling back is the 0.18.2 binary alone.
+From 0.18.1 or earlier, read [Upgrading to 0.18.2](#upgrading-to-0182) first: that step carries a
+migration.
+
+Only the Kafka backbone is affected. A gateway on the in-memory queue sees no change.
+
+**There is nothing to do.** The gateway reads three tables it already had (`cdr_submit`, `cdr_final`
+and `vendor_queue_expiry`, and the archive views for messages older than two days). It writes or
+changes nothing new in the database.
+
+**One new setting, and it is optional.** `smsg.kafka.vendor.headofline.seconds`, default 300: leave it
+as it is. The control panel's Gateway settings page does not list it; to change it, add it by name
+(Gateway settings → Add a key) or in the configuration file, then restart. See
+[Limits](/reference/config/limits#kafka-vendor-queues).
+
+**Right after the restart, a few `kafka.vendor.replay.dropped` lines are normal.** They are the
+messages the previous run had in hand when it stopped; they are dropped, not sent again. A large or
+growing count means a vendor is reading its queue from an old position: see
+[A vendor reads its queue again](/platform/troubleshooting/vendor-reads-its-queue-again).
+
+Known in this release:
+
+- **A long message is judged by its first part.** If the gateway crashes in the instant between part 1
+  being accepted and the other parts going out, those parts are not sent after a re-read. 0.18.2 sent
+  the whole message again.
+- **A message re-routed to another vendor** and accepted there is not recognised at the first vendor,
+  and may be sent there again after a re-read. It is charged once, as before.
+- **A large re-read still counts as backlog.** While it is being checked, the vendor's lag counts as
+  backlog, so customers may be refused `vendorBacklog` for that vendor until it has caught up. That
+  now takes seconds to minutes, not hours.
+- **Call records not yet written are not seen.** Records still waiting in the gateway's local
+  write-behind log right after a restart are not seen by the check, so a message sent in the last
+  moments before a restart can still be sent again. It is charged once.
+
+What happens when a vendor's position is lost is described on
+[Queues and retries](/platform/routing/queues-and-retries#when-a-vendor-reads-its-kafka-queue-again).
 
 ## Upgrading to 0.18.2
 
