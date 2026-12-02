@@ -87,6 +87,35 @@ Um login de unidades não é a sua conta-pai na API de autoatendimento.
 - A cotação de tarifa, as transferências de crédito, os registros de sender ID e de template e a lista
   de lotes respondem `403` com código `UNITS_LOGIN`. Eles pertencem à conta que paga.
 
+## Para onde ela pode enviar
+
+A partir da **0.18.1**, as regras de tarifa próprias de uma conta de unidades dizem para onde ela pode
+enviar. Elas nunca a precificam — quem faz isso é a tarifa da conta-pai — e até a 0.18.1 eram
+ignoradas. Agora:
+
+- **Uma conta de unidades sem nenhuma regra de tarifa própria** pode enviar para qualquer lugar que a
+  tarifa da conta-pai precifique, como antes.
+- **Uma conta de unidades com qualquer regra de tarifa própria** só pode enviar para onde uma dessas
+  regras casa com o produto e o destino da mensagem. Os valores das regras não são usados.
+- **Todo o resto é recusado no submit**, antes de qualquer cobrança ou de qualquer unidade ser
+  tomada, com a resposta que um cliente direto recebe fora da própria tarifa: SMPP `0x418`, REST
+  `UNRATED`, gRPC `PERMISSION_DENIED` com `UNRATED`, registrado como unrated. Isso vale seja o que for
+  que a tarifa da conta-pai precifique e seja o que for que `smsg.rating.unrated.refuse` diga.
+
+É assim que uma plataforma mantém o cliente de um revendedor nos países que lhe são permitidos: o
+FireFlo OMNI grava uma regra por país permitido na conta de unidades, e uma tarifa vazia remove a
+restrição. Uma cotação de preço para a conta de unidades, e o testador de mensagens do painel de
+controle, não mostram preço onde ela não pode enviar.
+
+<Warning>
+**Uma regra de tarifa colocada à mão numa conta de unidades era ignorada até a 0.18.1 e a restringe
+depois da atualização.** Procure regras assim antes de atualizar, e remova qualquer uma que não tenha
+sido pensada como restrição.
+</Warning>
+
+Um país cujos números ficam dentro do prefixo de outro país — o Canadá dentro de `+1` — passa quando
+só o país mais amplo é permitido, porque uma regra de tarifa não consegue dizer "não".
+
 ## Com que velocidade ela pode enviar
 
 Uma conta de unidades pode ter um limite de velocidade próprio, além do da sua conta-pai. A plataforma

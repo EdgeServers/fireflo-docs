@@ -157,6 +157,47 @@ candidata.
 **Diga que nada foi cobrado.** Um cliente avisado sobre um código de recusa supõe que as mensagens
 recusadas foram cobradas; nenhuma foi.
 
+## 0.18.2: uma recusa nunca é enviada, e uma referência nunca é enviada duas vezes
+
+**Quem:** no backbone Kafka, clientes cujos envios foram recusados porque o broker não confirmou o
+repasse a tempo; e, em qualquer instalação, clientes que enviam com um `client_ref`. As cobranças só
+mudam a favor do cliente: mensagens recusadas que eram enviadas e cobradas agora não são nem uma coisa
+nem outra.
+
+| | Até a 0.18.1 | A partir da 0.18.2 |
+| :--- | :--- | :--- |
+| Resposta SMPP quando o repasse não é confirmado | `0x14` **com** um message id; a cobrança mantida, e a mensagem ainda podia ser enviada | `0x14` sem message id; a cobrança e as unidades devolvidas na hora; nunca enviada |
+| Resposta REST e gRPC para o mesmo caso | `503` `OUTCOME_UNKNOWN` / `UNKNOWN`, com o id; cobrança mantida; o `client_ref` retido | a mesma resposta; reembolsada na hora, nunca enviada, o `client_ref` liberado para que um retry seja uma mensagem nova |
+| Um envio com um `client_ref` que o banco de dados não consegue checar | enviado, possivelmente uma segunda vez | `503` `DB_UNAVAILABLE`, `Retry-After: 5`; nada cobrado |
+| Uma repetição enquanto o primeiro envio com a referência ainda está em andamento | enviada como segunda cópia | depois de 6,5 segundos, `503` `DB_UNAVAILABLE`, `Retry-After: 5`; o retry seguinte recebe a resposta do primeiro envio |
+
+**O número, a direção, a data:** a partir do dia em que você atualizar, nenhum envio duplicado depois
+de uma recusa, e nenhuma cobrança por ela. Clientes que enviam com um `client_ref` veem um `503`
+passível de retry onde um banco de dados lento ou indisponível deixava passar uma segunda cópia — e
+**enquanto o banco de dados do gateway está fora do ar, todo envio que traz um `client_ref` é
+recusado**, de forma passível de retry; envios sem ele não são afetados.
+
+O que cada tipo de cliente precisa fazer:
+
+- **Clientes SMPP** não precisam de nada: um cliente que reenvia em `0x14` já estava certo, e agora o
+  reenvio dele nunca é uma duplicata.
+- **Clientes REST, gRPC e de plataforma que enviam um `client_ref`** precisam repetir um `503`
+  `DB_UNAVAILABLE` depois do `Retry-After` dele, com a mesma referência. Um cliente que repete qualquer
+  `503` não precisa de nada.
+
+Os candidatos — contas com essas recusas nos últimos 30 dias:
+
+```sql
+SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
+  FROM cdr_rejected
+ WHERE reason IN ('outcomeUnknown', 'answerUndelivered', 'clientRefUnchecked', 'clientRefInFlight')
+   AND rejected_at >= now() - interval '30 days'
+ GROUP BY account_id, reason
+ ORDER BY refused DESC;
+```
+
+**Diga que nada foi cobrado.** Cada uma dessas recusas foi reembolsada ou nunca foi cobrada.
+
 ## Duas frases que não podem ser suavizadas
 
 Seja o que for reescrito para se adequar à voz da sua plataforma, estas sobrevivem intactas:

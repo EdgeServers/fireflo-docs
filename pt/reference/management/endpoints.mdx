@@ -81,6 +81,8 @@ chamadas REST, que agora exigem um `ref` (no corpo, ou `?ref=` no `GET`):
 | `GET` | `/manage/accounts/{id}` |
 | `PUT` | `/manage/accounts/{id}/tags` (o `ref` era opcional antes de 0.17.3) |
 | `POST` | `/manage/quote`, quando nomeia uma conta |
+| `DELETE` | `/manage/accounts/{id}/logins/{systemId}?ref=` — desliga um login SMPP (desde 0.18.1 `400` `REF_REQUIRED` sem um; antes, um `400` sem código) |
+| `POST` | `/manage/accounts/{id}/logins/{systemId}/enable?ref=` — religa o login (desde 0.18.1) |
 
 | Resposta | Quando |
 | :--- | :--- |
@@ -99,3 +101,55 @@ instalação e atualização. Uma conta que já traz uma referência não pode s
 | Propriedade | Escopo | Padrão | Descrição |
 | :--- | :--- | :--- | :--- |
 | `smsg.manage.claim.enabled` | todo o gateway | `true` | Desde 0.17.3. Se uma plataforma pode reivindicar uma conta que não traz referência. `false` recusa toda reivindicação com `409`, nomeando a chave. Configure quando cada plataforma tiver reivindicado as contas que gerencia. |
+
+### Desligando e religando um login SMPP
+
+Desde 0.18.1 **desligar um login encerra as suas sessões ativas.** O gateway que recebe a mudança fecha
+na hora as sessões com bind feito com esse login, e cada um dos outros nós fecha as suas na verificação
+de configuração seguinte; o log mostra `credential.switched_off`. Isso vale seja qual for a forma de
+desligar o login: o `disableLogin` da API de plataforma, `DELETE /manage/accounts/{id}/logins/{systemId}`,
+a API de revendedores, o switch de login do painel de controle, ou o arquivamento da conta. Antes da
+0.18.1, um cliente que já tinha feito bind continuava conectado até fazer unbind por conta própria.
+Desligar uma conta inteira não muda: os binds já abertos continuam de pé até caírem.
+
+**Religar o login** — o `enableLogin` da API de plataforma (capacidade `login_enable`) ou
+`POST /manage/accounts/{id}/logins/{systemId}/enable?ref=`, que responde `204` — desfaz o desligamento.
+O login volta com o mesmo system id e a mesma senha, então o cliente SMPP do cliente faz bind de novo
+como antes. O gateway que recebe a chamada aceita o próximo bind na hora, sem reinício; os outros nós
+acompanham na verificação de configuração seguinte. Chamá-lo para um login que já está ligado não muda
+nada e ainda assim dá certo.
+
+| Resposta | Quando |
+| :--- | :--- |
+| `404` | A conta ou o login não existe, o login foi apagado, ou a conta traz a referência de outra plataforma |
+| `409`, código `SYSTEM_ID_TAKEN` | Outro login recebeu o mesmo system id enquanto este estava desligado |
+| `409` | A conta está arquivada |
+| `400`, código `REF_REQUIRED` | Sem `ref` |
+
+Um cliente que continuou tentando o bind enquanto o login estava desligado pode ficar parado por até
+30 segundos pelo back-off de bind depois que o login é religado; isso se resolve sozinho.
+
+### Olhando uma conta antes de reivindicá-la
+
+Desde 0.18.0 uma plataforma pode olhar uma conta antes de reivindicá-la, pelo `peekAccount` da API de
+plataforma (capacidade `account_peek`), sem mudar nada. Ele mostra o que uma reivindicação assumiria:
+se a conta é de quem chama ou não tem dono, o rótulo, a conta pai e a moeda dela, o saldo, o crédito
+livre e o reservado, os produtos que os logins dela nomeiam, os logins — tipo, system id e se cada um
+está ligado, nunca uma senha ou chave — e as etiquetas. Ele é recusado exatamente onde a própria
+reivindicação seria: uma conta que outra plataforma mantém, ou qualquer conta sem marca enquanto
+`smsg.manage.claim.enabled` é `false`, não mostra nada. Uma conta cujo saldo foi gravado sem moeda não
+mostra nenhuma.
+
+### Capacidades
+
+As `capabilities` do endpoint de status, e o mapa `api` em `/ops/health`, dizem o que um gateway sabe
+fazer. As que a 0.18.x adicionou, cada uma sempre anunciada num gateway que a tem:
+
+| Capacidade | Desde | O que diz |
+| :--- | :--- | :--- |
+| `grpc_cdr` | 0.18.0 | Uma sessão de plataforma pode fazer stream dos registros de mensagens das suas contas — veja [Operando a API gRPC](/platform/operations/grpc#registros-de-mensagens-para-uma-plataforma) |
+| `account_peek` | 0.18.0 | `peekAccount` está disponível |
+| `login_enable` | 0.18.1 | `enableLogin` e o seu gêmeo REST estão disponíveis, e desligar um login encerra as suas sessões |
+
+Uma plataforma que encontra uma capacidade ausente deixa o recurso de lado: o FireFlo OMNI, por
+exemplo, não desliga nenhum login num gateway sem `login_enable`.

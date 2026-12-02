@@ -35,6 +35,22 @@ Não responda abrindo mais sessões. O limite é por conta, não por sessão, en
 de conexão e não muda nada.
 </Accordion>
 
+<Accordion title="Recebi ESME_RMSGQFUL (20); é seguro reenviar?">
+Sim. `0x14` significa que o gateway não pôde aceitar a mensagem naquele momento — uma fila cheia,
+mensagens suas demais esperando crédito ou, a partir do gateway 0.18.2, um repasse dentro do gateway
+que não foi confirmado a tempo. Nada foi cobrado e a mensagem não será enviada, então reenvie depois
+de uma pausa.
+
+A partir da 0.18.2 nenhuma recusa traz um message id. Em gateways anteriores, um `0x14` por um repasse
+não confirmado podia trazer um, e essa mensagem ainda podia ser enviada, então um reenvio podia chegar
+duas vezes.
+
+O mesmo vale se a sua sessão fechar antes de você ler um `submit_sm_resp`: a partir da 0.18.2, uma
+mensagem cuja resposta não pôde chegar até você não é enviada nem cobrada, a não ser que já tivesse
+saído. Reenviá-la depois de reconectar geralmente é o certo; no caso raro de ela já ter saído, o
+aparelho a recebe duas vezes.
+</Accordion>
+
 <Accordion title="Meu bind é recusado, mas as credenciais estão certas">
 Geralmente um limite, e geralmente de sua própria autoria: **uma sessão zumbi ainda conta contra
 seu limite por usuário**.

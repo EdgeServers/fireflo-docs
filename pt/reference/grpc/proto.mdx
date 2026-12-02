@@ -26,6 +26,10 @@ O gateway 0.15.10 adicionou `AuthService.PlatformLogin`, `PlatformLoginRequest` 
 (campo 17) para plataformas que provisionam contas com o token de gestão; um cliente gerado a partir do
 arquivo da 0.15.9 continua funcionando sem mudanças.
 
+O gateway 0.18.0 adicionou `CdrService` com `CdrSubscribeRequest`, `CdrBatch`, `CdrMessage` e
+`CdrOutcome`: os registros de mensagens das contas de uma plataforma, só em sessões de plataforma. Um
+cliente que não o usa pode ignorá-lo.
+
 Os campos 15 e 16 de `SendRequest` são reservados para `dlr_method` e `tags` do REST, que não são
 transportados via gRPC.
 
@@ -103,7 +107,7 @@ message SendRequest {
   // exactly one of content / hex_content
   optional string content = 3;
   optional string hex_content = 4;
-  optional int32  coding = 5;            // 0 GSM-7 default, 8 UCS-2, ... as REST
+  optional int32  coding = 5;            // 0 GSM-7, 8 UCS-2, ... as REST; unset: 8 if the text needs it, else 0
   optional int32  priority = 6;          // 0..3
   optional int32  validity_period = 7;   // minutes
   optional string sdt = 8;               // scheduled delivery time, REST format
@@ -153,7 +157,8 @@ message SendStreamResult {
 // and inline in SendStreamResult.
 message ErrorDetail {
   int32  http_status = 1;      // what POST /secure/send would have answered
-  string code = 2;             // REST error code, e.g. RATE_LIMITED, OUTCOME_UNKNOWN, SHUTTING_DOWN
+  string code = 2;             // REST error code, e.g. RATE_LIMITED, OUTCOME_UNKNOWN, SHUTTING_DOWN,
+                               // CREDIT_PENDING (credit not confirmed in time; retry 2 s, 0.17.2)
   string message = 3;          // REST error message, verbatim
   optional int32  retry_after_seconds = 4;
   optional string message_id = 5;   // OUTCOME_UNKNOWN only
@@ -209,6 +214,65 @@ message Receipt {
   string ack_token = 14;
   int32  delivery_count = 15;        // 1 on first delivery; >1 means a redelivery
 }
+
+// ---------------------------------------------------------------- CDR feed
+// Platform sessions only (PlatformLogin). A read-only tail of the gateway's message
+// records for every account the platform owns -- whatever way the message came in
+// (SMPP, REST, gRPC). Not a queue: nothing is acknowledged and nothing is stored for
+// the stream. The client keeps the two cursors of the last batch it stored and sends
+// them on its next Subscribe; a batch read twice holds the same records again.
+// Message text is never in it.
+service CdrService {
+  rpc Subscribe(CdrSubscribeRequest) returns (stream CdrBatch);
+}
+
+message CdrSubscribeRequest {
+  optional string messages_after = 1;  // CdrBatch.messages_cursor of the last stored batch
+  optional string outcomes_after = 2;  // CdrBatch.outcomes_cursor of the last stored batch
+  optional string since = 3;           // RFC 3339; only for a cursor that is absent. Default and furthest back: server setting
+  optional int32  max = 4;             // records of each kind per batch; 1..server cap; default server setting
+}
+
+message CdrBatch {
+  repeated CdrMessage messages = 1;    // oldest first
+  repeated CdrOutcome outcomes = 2;    // oldest first
+  optional string messages_cursor = 3; // resume point after this batch's messages; absent when none was ever read
+  optional string outcomes_cursor = 4;
+  string watermark = 5;                // RFC 3339: every record older than this has been sent
+}
+
+// One message (its first part's record), as the platform GraphQL `Message`, without cost.
+message CdrMessage {
+  string id = 1;                       // gateway message id
+  string submitted_at = 2;             // RFC 3339
+  optional string accepted_at = 3;     // absent: refused at the door
+  string account = 4;                  // the account charged
+  optional string system_id = 5;       // the login it came in on
+  optional string product = 6;
+  optional string vendor = 7;
+  optional string from = 8;
+  string to = 9;
+  int32  parts = 10;
+  optional string client_ref = 11;
+  optional string ingress = 12;        // as cdr_submit holds it (e.g. smpp, http)
+  optional string price = 13;          // decimal as text, what the account was charged
+  optional string currency = 14;
+  optional string final_state = 15;    // GraphQL FinalState name, when already final at read time
+  optional string final_at = 16;
+  optional string err_code = 17;
+  optional string unit_account = 18;   // the units account, when the login is a units login (0.16.0)
+  bool unrated = 19;
+}
+
+// A final state reached after the message record was sent (or with it).
+message CdrOutcome {
+  string message_id = 1;
+  int32  part_no = 2;
+  string final_state = 3;
+  optional string err_code = 4;
+  string final_at = 5;                 // RFC 3339
+  optional string account = 6;
+}
 ```
 
 ## Onde cada parte é explicada
@@ -219,3 +283,4 @@ message Receipt {
 | `SendService`, `SendRequest`, `TlvValue`, `SendResponse`, `SendStreamRequest`, `SendStreamResult` | [Enviando mensagens](/developers/grpc/sending) |
 | `ErrorDetail` | [Erros e códigos de status](/developers/grpc/errors) |
 | `ReceiptService`, `Receipt`, `PullRequest`, `SubscribeRequest`, `AckRequest`, `AckResponse` | [Recibos de entrega via gRPC](/developers/grpc/receipts) |
+| `CdrService`, `CdrSubscribeRequest`, `CdrBatch`, `CdrMessage`, `CdrOutcome` | [Operando a API gRPC](/platform/operations/grpc#registros-de-mensagens-para-uma-plataforma) |

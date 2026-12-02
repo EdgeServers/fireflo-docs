@@ -85,7 +85,9 @@ pertence a uma.
 poll de configuração (30 segundos por padrão), e ninguém consegue entrar no portal por ela. Os binds
 já abertos continuam de pé até caírem.
 
-Para parar um login em vez da account inteira, desabilite esse **login**. Para parar spend, use o
+Para parar um login em vez da account inteira, desabilite esse **login**. A partir da 0.18.1 isso
+também encerra as sessões SMPP ativas do login, em todos os nós, dentro de um poll de configuração;
+antes, um cliente já com bind continuava conectado até fazer unbind. Para parar spend, use o
 balance.
 </Warning>
 

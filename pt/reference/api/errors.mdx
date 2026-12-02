@@ -106,6 +106,8 @@ dois são permanentes. Não repita nenhum.
 | 503 | código `UNITS_PENDING` | As unidades de um login de unidades estão retidas por outro nó do gateway por um momento. Traz `Retry-After: 5`. Nada foi cobrado. |
 | 503 | código `CREDIT_PENDING` | A partir da 0.17.2. A conta tem fundos, mas seu crédito não foi confirmado em 5 segundos; geralmente o banco de dados do gateway estava lento ou sem responder. Traz `Retry-After: 2`. Nada foi cobrado. Antes da 0.17.2 este caso respondia como uma fila cheia. |
 | 503 | uma mensagem de fila cheia, sem `code` | A fila do gateway está no limite, ou (a partir da 0.17.2) mensagens demais da conta já estão esperando pelo seu crédito. Nada foi cobrado, ou a cobrança foi revertida. |
+| 503 | código `DB_UNAVAILABLE` | O banco de dados do gateway não está dando conta, ou (a partir da 0.18.2) um envio que traz um `client_ref` não pôde ter a referência checada, ou um primeiro envio com ela ainda está em andamento. Traz `Retry-After: 5`. Nada foi cobrado. |
+| 503 | código `OUTCOME_UNKNOWN`, com `data.messageId` | O repasse da mensagem não foi confirmado a tempo. Traz `Retry-After: 5`. A partir da 0.18.2 a mensagem é recusada, a cobrança dela é devolvida na hora, e ela nunca é enviada; o `client_ref` dela é liberado. Antes da 0.18.2 ela ainda podia ser enviada e continuava cobrada. |
 
 <Warning>
 **Não existe `Retry-After` em um `429`.** Faça backoff no seu próprio ritmo: exponencial, com
@@ -123,6 +125,8 @@ jitter. Um retry em intervalo fixo em muitos workers os ressincroniza no próxim
 | 500 | **Sim**, uma ou duas vezes | A cobrança foi revertida, então um retry não é cobrança dobrada. |
 | 503 com código `UNITS_PENDING` | **Sim**, após o `Retry-After` | As unidades voltam em segundos. |
 | 503 com código `CREDIT_PENDING` | **Sim**, após o `Retry-After` | O crédito é confirmado assim que o banco de dados responde. |
+| 503 com código `DB_UNAVAILABLE` | **Sim**, após o `Retry-After`, com o mesmo `client_ref` | A partir da 0.18.2, um retry com a referência recebe a resposta do primeiro envio quando ele termina, e nunca é enviado duas vezes. |
+| 503 com código `OUTCOME_UNKNOWN` | **Sim**, após o `Retry-After` | A partir da 0.18.2 a mensagem foi recusada e reembolsada e não será enviada. Em gateways mais antigos, repita só com o mesmo `client_ref`. |
 | 503 com outro `code`, ou uma mensagem de fila cheia | **Sim**, com backoff | Do próprio gateway; resolve quando o gateway escoa. |
 | 502, 504, ou um 503 sem corpo JSON do FireFlo | **Sim** | Não vem do gateway. É um proxy na frente. |
 

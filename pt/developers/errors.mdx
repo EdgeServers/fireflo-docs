@@ -29,7 +29,7 @@ cliente *deve fazer*.
 | `415` | **Nunca** | Corrija o cabeçalho `Accept`. |
 | `429` | **Sim**, com backoff | Transitório por definição. |
 | `500` | **Sim**, uma ou duas vezes | A cobrança foi revertida. Veja abaixo. |
-| `503` com um `code` | **Sim**, depois do `Retry-After` | Do próprio gateway: `CREDIT_PENDING` (a partir da 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `SHUTTING_DOWN` e outros. Nada foi cobrado. |
+| `503` com um `code` | **Sim**, depois do `Retry-After` | Do próprio gateway: `CREDIT_PENDING` (a partir da 0.17.2, `Retry-After: 2`), `UNITS_PENDING`, `DB_UNAVAILABLE`, `OUTCOME_UNKNOWN`, `SHUTTING_DOWN` e outros. Nada foi cobrado. Mantenha o mesmo `client_ref` no retry. |
 | `503` só com um `message` | **Sim**, com backoff | Também do próprio gateway: uma fila cheia, ou (a partir da 0.17.2) mensagens suas demais já esperando crédito. Nada foi cobrado. |
 | `502`, `504`, ou um `503` sem corpo JSON do FireFlo | **Sim** | Não vem do gateway; vem de um proxy à frente dele. |
 
@@ -102,6 +102,28 @@ por um momento.
 
 **Esse é transitório: repita depois do intervalo.** Um `402` é diferente: o saldo não cobre a
 mensagem, e repetir não muda isso.
+</Accordion>
+
+<Accordion title="503 DB_UNAVAILABLE em um envio com client_ref">
+A partir da 0.18.2, um envio que traz um `client_ref` nunca é enviado duas vezes. Quando o gateway não
+consegue checar se a referência já foi usada — o banco de dados dele não está respondendo — ou um
+primeiro envio com a mesma referência ainda está sendo repassado depois de 6,5 segundos, o envio é
+recusado com `503`, código `DB_UNAVAILABLE` e `Retry-After: 5`. Nada foi cobrado.
+
+**Repita com a mesma referência depois do intervalo.** Quando o primeiro envio termina, o retry é
+respondido com `200`, o `messageId` dele e `duplicate: true`, ou enviado de novo se o primeiro foi
+recusado. Enquanto o banco de dados do gateway está fora do ar, todo envio que traz um `client_ref` é
+recusado desse jeito; um envio sem ele não é.
+</Accordion>
+
+<Accordion title="503 OUTCOME_UNKNOWN">
+O gateway não conseguiu confirmar a tempo o repasse da sua mensagem. A partir da 0.18.2 ela foi
+recusada: a cobrança é devolvida na hora, ela não será enviada e o `client_ref` dela fica livre de
+novo, então **um retry é seguro** e é uma mensagem nova. O `messageId` na resposta identifica a
+mensagem recusada.
+
+Antes da 0.18.2, uma mensagem assim ainda podia ser enviada e continuava cobrada, então só a repita
+com o mesmo `client_ref` quando não tiver certeza de qual versão o seu provedor usa.
 </Accordion>
 
 <Accordion title="400 — Unknown argument: custom-tlvs">
