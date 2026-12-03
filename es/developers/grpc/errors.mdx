@@ -65,7 +65,7 @@ mismo retardo, para las bibliotecas cliente que lo respetan.
 | Un mensaje por encima del límite de tamaño | — | `RESOURCE_EXHAUSTED` | ninguno: lo genera el transporte | — | Envíelo más pequeño. |
 | Demasiadas llamadas abiertas: streams de recibos, pulls o streams de envío en una sesión, llamadas en una conexión, o llamadas de larga duración desde una dirección (desde 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Cierre las llamadas que ya no usa, o comparta un solo stream. Los valores por defecto son 4 `Subscribe`, 8 `Pull` y 16 `SendStream` por sesión. |
 
-**Nada rechazado se cobra, y nada rechazado cuenta para su límite de tasa.**
+**Nada rechazado se cobra, y nada rechazado cuenta para su límite de tasa.** Hay una excepción, desde 0.18.4: después de `OUTCOME_UNKNOWN`, el cargo se retiene hasta que la pasarela sabe que el mensaje no se envió. Se devuelve en un segundo a un minuto aproximadamente. Si un proveedor ya tenía el mensaje, se entrega y queda cobrado.
 
 <Tip>
 `RESOURCE_EXHAUSTED` significa aquí tres cosas distintas. Con un `ErrorDetail` cuyo código es

@@ -65,7 +65,7 @@ même délai, pour les bibliothèques clientes qui le respectent.
 | Un message au-delà de la limite de taille | — | `RESOURCE_EXHAUSTED` | aucun — levé par le transport | — | Envoyez-le plus petit. |
 | Trop d'appels ouverts : flux de reçus, pulls ou flux d'envoi sur une session, appels sur une connexion, ou appels longs depuis une adresse (depuis 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Fermez les appels dont vous n'avez plus besoin, ou partagez un seul flux. Les défauts sont 4 `Subscribe`, 8 `Pull` et 16 `SendStream` par session. |
 
-**Rien de refusé n'est débité, et rien de refusé ne compte dans votre limite de débit.**
+**Rien de refusé n'est débité, et rien de refusé ne compte dans votre limite de débit.** Il y a une exception, à partir de 0.18.4 : après `OUTCOME_UNKNOWN`, le montant reste retenu jusqu'à ce que la passerelle sache que le message n'a pas été envoyé. Il est rendu en une seconde à une minute environ. Si un fournisseur avait déjà le message, il est livré et reste débité.
 
 <Tip>
 `RESOURCE_EXHAUSTED` signifie ici trois choses différentes. Avec un `ErrorDetail` dont le code est

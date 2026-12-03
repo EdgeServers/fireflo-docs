@@ -119,7 +119,7 @@ try:
 except grpc.RpcError as e:
     d = error_detail(e)
     if d and d.code == "OUTCOME_UNKNOWN":
-        pass  # refusé (jamais envoyé à partir de 0.18.2) : réessayer avec le même client_ref
+        pass  # refusé (plus envoyé à partir de ce moment, depuis 0.18.2) : réessayer avec le même client_ref
     elif d and d.HasField("retry_after_seconds"):
         pass  # attendre d.retry_after_seconds, puis réessayer
     else:
@@ -410,7 +410,7 @@ func main() {
 	})
 	if err != nil {
 		if d := errorDetail(err); d != nil && d.Code == "OUTCOME_UNKNOWN" {
-			// refusé (jamais envoyé à partir de 0.18.2) : réessayer avec le même ClientRef
+			// refusé (plus envoyé à partir de ce moment, depuis 0.18.2) : réessayer avec le même ClientRef
 		}
 		log.Fatal(err)
 	}

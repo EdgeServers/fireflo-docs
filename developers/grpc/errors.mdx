@@ -65,7 +65,7 @@ delay, for client libraries that honour it.
 | A message over the size limit | — | `RESOURCE_EXHAUSTED` | none — raised by the transport | — | Send it smaller. |
 | Too many calls held open: receipt streams, pulls or send streams on one session, calls on one connection, or long-lived calls from one address (from 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Close calls you no longer use, or share one stream. The defaults are 4 `Subscribe`, 8 `Pull` and 16 `SendStream` per session. |
 
-**Nothing refused is charged, and nothing refused counts against your rate limit.**
+**Nothing refused is charged, and nothing refused counts against your rate limit.** There is one exception, from 0.18.4: after `OUTCOME_UNKNOWN` the charge is held until the gateway knows the message was not sent. It is returned within about a second to a minute. If a vendor already had the message, it is delivered and stays charged.
 
 <Tip>
 `RESOURCE_EXHAUSTED` means three different things here. With an `ErrorDetail` whose code is
