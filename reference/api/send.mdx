@@ -100,6 +100,12 @@ send it; the `messageId` it carries names that message. A retry, with or without
 is a new message. Before 0.18.2 the message could still be sent and stayed charged, so the only safe
 retry was one with the same reference.
 
+**From 0.18.4 the charge goes back once the gateway knows the message was not sent**, no longer at
+once: within about a second when the message is stopped inside the gateway, and about one minute after
+the refusal when it never arrived there. If a vendor already had the message, it is delivered and stays
+charged, and a retry is a second message. Until the refund arrives, a retry on a nearly empty balance
+can be refused for lack of credit.
+
 An empty reference, a control character or anything over 64 characters is a `400` naming
 `client-ref`. A number is accepted as its text. Entries in [`/secure/sendbatch`](/reference/api/sendbatch)
 carry the field too, one reference per message.
@@ -134,7 +140,7 @@ passed to the carrier unchanged, so it chooses how the body is encoded, not mere
 | 400 | `Argument client-ref has an invalid value: <value>.` | Empty, over 64 characters, or not printable. |
 | 500 | `Cannot send message` | Accepted and could not be queued. **Any charge is reversed.** Safe to retry with the same `client_ref`. |
 | 503 | code `DB_UNAVAILABLE` | The gateway's database is not keeping up, or (from 0.18.2) the send carries a `client_ref` that could not be checked or whose first send is still in flight. Carries `Retry-After: 5`. Nothing was charged. Retry with the same `client_ref`. |
-| 503 | code `OUTCOME_UNKNOWN`, with `data.messageId` | The hand-off of the message was not confirmed in time; carries `Retry-After: 5`. From 0.18.2 it is refused, refunded and never sent, and its `client_ref` is freed: retry. Before 0.18.2 it could still be sent, and only a retry with the same `client_ref` was safe. |
+| 503 | code `OUTCOME_UNKNOWN`, with `data.messageId` | The hand-off of the message was not confirmed in time; carries `Retry-After: 5`. From 0.18.2 it is refused and its `client_ref` is freed: retry. From 0.18.4 its charge goes back within about a second to a minute, unless a vendor already had it; then it is delivered and stays charged. Before 0.18.2 it could still be sent, and only a retry with the same `client_ref` was safe. |
 
 The shared errors — `401`, `403 Authentication failure`, `415`, `429` — are on
 [API errors](/reference/api/errors).

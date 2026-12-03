@@ -92,6 +92,20 @@ One such line now and then needs nothing. If it repeats, send the line, with the
 **support@fireflo.au**: it shows why the message stopped. Setting the key to `0` turns this recovery off
 (restart to apply); see [Limits](/reference/config/limits#kafka-vendor-queues).
 
+## After the gateway is killed: `vendor.guard.backlog`
+
+From 0.18.4. After a kill (not a normal stop), the call records the killed run had not yet written are
+written at the next start. Until they are, a vendor holds the messages it reads again that may have
+been sent, and checks again every five seconds, for at most two minutes.
+
+| Log line | Means | What to do |
+| :--- | :--- | :--- |
+| `vendor.guard.backlog.wait` | The vendor is waiting for the last run's call records | Nothing |
+| `vendor.guard.backlog.written after=Tms` | They are written; the vendor goes on | Nothing |
+| `vendor.guard.backlog.gaveup after=Tms` | WARN. After two minutes they are still not written; the vendor goes on with the call records as they are, so a message whose record was not yet written can be sent again | Check that the database is answering and keeping up with writes |
+
+More on [Queues and retries](/platform/routing/queues-and-retries#when-a-vendor-reads-its-kafka-queue-again).
+
 ## The two metrics
 
 | Metric | Counts |

@@ -152,7 +152,8 @@ One row per refusal, with `reason` and — since V1.27.0 — the vendor's status
 the one refusing.
 
 **A refused row carries no money.** `price`, `cost` and `margin` are `NULL` because credit was
-returned at the moment of refusal, which is what lets revenue queries sum those columns without an
+returned on refusal (for a submit refused because its hand-off was unclear, from 0.18.4 up to about a
+minute later), which is what lets revenue queries sum those columns without an
 outcome filter.
 
 ## `usage_daily`
@@ -167,6 +168,29 @@ rollup, which is why it is idempotent.
 The purge **refuses to delete any day with no `usage_daily` row**, and refuses the whole run rather
 than skipping. Deleting an unsummarised day destroys the consumption record permanently.
 </Warning>
+
+## `message_fate`
+
+From 0.18.4 (schema 1.136.0). One row per message: **SENT** once a vendor accepts any part of it,
+**RETURNED** once its money and units go back after it was handed on. No row means the message is still
+on its way. In 0.18.4 the row is written and compared with the existing checks, and decides nothing.
+See [The state record of each message](/platform/operations/message-state-record).
+
+| Column | Holds |
+| :--- | :--- |
+| `serial` | The message's id. A part of a long message shares its message's row |
+| `created_day` | The UTC day in the message's id. With `serial`, the key; the table has one partition per day |
+| `account_id` | The account charged |
+| `state` | `SENT` or `RETURNED` |
+| `reason` | RETURNED only: why the money went back, such as `expired_queue`, `vendor_refused`, `no_route` or `outcome_unknown` |
+| `vendor` | SENT only: the first vendor that accepted any part |
+| `parts`, `parts_sent` | How many parts the message has, and which of them a vendor accepted |
+| `amount`, `unit_parts` | RETURNED only: the money and the units given back |
+| `settled` | RETURNED only: whether the give-back was issued |
+| `conflict` | `sent_after_return` when a vendor accepted the message after its money went back |
+| `decided_at`, `decided_by` | When the state was decided, and by which gateway node |
+
+Days older than `smsg.message.fate.retention.days` (8 by default) are dropped.
 
 ## Related
 

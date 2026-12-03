@@ -13,7 +13,7 @@ below. See [Property tiers](/reference/config/paths).
 | :--- | :--- | :--- |
 | `maxRetries` | `1` | **Total** `submit_sm` this vendor may receive for one message, not per routing pass. `0` is unlimited. |
 | `tps` | `0` | Transactions per second. `0` is unmetered. |
-| `threadCount` | `1` | Worker threads. |
+| `threadCount` | vendor: not set (the gateway chooses); any other worker: `4` | **Send lanes**: how many messages this worker hands on at the same time. It limits how fast messages reach a vendor's binds, not how many the binds carry. From 0.18.4, when it is not set on a vendor, the gateway uses one lane for every 40 msg/s of the vendor's `tps`, at least 4, at most 64, and never more than binds × window. A number you set is used as it is. Applied without a restart. See [Send lanes](/platform/connections/vendors#send-lanes). Before 0.15.1 the default was `1`. |
 | `queue.honourPriorities` | `false` | Whether a higher-priority message overtakes. |
 | `queue.name` | `""` | Share a queue between workers by naming it. |
 

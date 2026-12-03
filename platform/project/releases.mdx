@@ -25,6 +25,7 @@ The current pair is <Versions />.
 
 | Gateway | Control panel | Date | What the release was about |
 | :--- | :--- | :--- | :--- |
+| **0.18.4** | 0.18.4.0 | 2026-12-03 | **One state record per message (recording only), send lanes that follow a vendor's speed, a command that says what your `fireflo.env` is missing, and fixes to money and duplicate sends.** *The state record:* the gateway now keeps one row per message in the new table `message_fate` — SENT when a vendor accepts it, RETURNED with the reason when its money goes back. In this release it decides nothing: the existing checks still decide, the record is compared with them, and every disagreement is counted (health `message_fate`, metric `fireflo_message_fate_mismatch_total`). 0.18.5 is planned to let the record decide. Three new settings, all optional: `smsg.message.fate.mode` (`shadow` by default, or `off`), `smsg.message.fate.retention.days` (8) and `smsg.persist.linger.ms.fate` (20 ms). *Send lanes:* a vendor without `threadCount` now sends through one lane for every 40 msg/s of its `tps` — at least 4, at most 64, never more than binds × window — and follows changes without a restart. Up to 0.18.3 it had 4, which held a fast vendor well below its `tps`. A `threadCount` you set is still used. *`fireflo env check`* compares your `fireflo.env` with what this build reads, and never prints a value. *Fixed:* a message re-routed to a second vendor is priced once in the call records; a submit refused for an unclear hand-off (SMPP `0x14`, REST `OUTCOME_UNKNOWN`) is never both refunded and delivered — it is refunded about a second later when it is stopped inside the gateway, about one minute later when it never arrived there (0.18.3 refunded at once), and stays charged when a vendor already had it; after the gateway is killed, a vendor waits for the call records the last run left before it judges a message it reads again; a first send's priced call record is written when the vendor answers; a database writer stuck on one batch shows in health after 10 seconds. The state record and four of the fixes concern the Kafka backbone. **Migration 1.136.0** (one new table, nothing rewritten): update from 0.18.3 with `--migrate`, gateway first, then the control panel; rollback is the 0.18.3 binary alone. Read “Upgrading to 0.18.4” below: it lists what is still known in this release. |
 | **0.18.3** | 0.18.3.0 | 2026-12-03 | **A vendor that reads its Kafka queue again no longer refunds, expires or resends messages it already sent.** Only the Kafka backbone is affected. When a vendor's saved position in Kafka is lost or reset, the vendor reads its queue again from an older point. Up to 0.18.2, every message read again that was older than the 24-hour vendor expiry was closed out as EXPIRED, refunded and given an EXPIRED receipt, although it had been sent; every younger one was sent a second time. On one production gateway on 2026-12-02 that refunded 2,896,275 sent messages after a broker restart. *A message read again is checked first.* The gateway asks the call records about every message that may have been sent before. One that this vendor already accepted, that already ended, or that was already closed out is dropped: not sent, not refunded, no receipt (`kafka.vendor.replay.dropped`). When the database does not answer, those messages are held and asked about again every five seconds; nothing is sent unchecked. The expiry step asks the same question before it refunds. *One unfinished message no longer holds a busy vendor's position for good:* after `smsg.kafka.vendor.headofline.seconds` (new, default 300, `0` = off) it is logged, put back at the end of the vendor's queue and checked before it is sent. **No migration** (schema stays 1.135.0): update from 0.18.2 without `--migrate`, gateway first; rollback is the 0.18.2 binary alone. The control panel changes only its version. Nothing needs doing; read “Upgrading to 0.18.3” below for the new log lines. |
 | **0.18.2** | 0.18.2.0 | 2026-12-02 | **A refused submit is never sent and never charged, and a send carrying a `client_ref` is never sent twice.** Found in a load test whose disk stalled; only the Kafka backbone is affected, because the in-memory queue never leaves a hand-off unanswered. *A hand-off the broker did not confirm is cancelled.* When the broker does not confirm a submit within its 10-second delivery timeout, the submit's money and units go back at once, before the answer, instead of after 26 hours, and the message is dropped if the broker writes it late. SMPP answers `0x14` with no message id, like every other refusal; it used to carry the id and keep the charge, and the message could still be sent, so a client that retried got it twice and paid twice. REST (`503` `OUTCOME_UNKNOWN`) and gRPC (`UNKNOWN`) keep their answers, and the `client_ref` is freed, so a retry is a new message. Recorded as `outcomeUnknown`. *A submit whose OK could not reach the customer* — the SMPP session closed before the answer — is cancelled the same way and refunded (`answerUndelivered`); one the gateway had already sent stays charged. *A send with a `client_ref` fails closed.* When the gateway cannot check the reference, or a first send under it is still in flight after 6.5 seconds, it is refused with the retryable `DB_UNAVAILABLE` (REST `503` with `Retry-After: 5`; recorded `clientRefUnchecked` and `clientRefInFlight`) where it used to send a second copy; once the first send has finished, a retry gets its answer. Every refund of a cancelled submit is taken once, across restarts and nodes, and one the database could not take at once is settled within about 15 minutes. The control panel's Refused page names the four reasons. **Migration 1.135.0** (one nullable column and an index on it, nothing rewritten; no new key): update with `--migrate`, gateway first; rollback is the 0.18.1 binary, which runs against 1.135.0. **While the gateway's database is down, every send carrying a `client_ref` is refused, retryably: read “Upgrading to 0.18.2” below.** |
 | **0.18.1** | 0.18.1.0 | 2026-12-01 | **A platform can switch an SMPP login back on, a switched-off login no longer stays connected, and a reseller's customer is kept to its own countries.** *Switching a login back on:* the platform API's `enableLogin` (capability `login_enable`) and the signed `POST /manage/accounts/{id}/logins/{systemId}/enable` undo switching a login off, with the same system id and password; the next bind is accepted at once, with no restart. *Switching a login off ends its live sessions*, however it is switched off — the platform API, the reseller API, the control panel's login switch or an archive — on the gateway that takes the change at once and on every other node at its next configuration check (`credential.switched_off` in the log). Before, a bound client stayed connected until it unbound. Switching a whole account off is unchanged. REST `DELETE /manage/accounts/{id}/logins/{systemId}` without a `ref` answers `400` `REF_REQUIRED`. *A units account's own rate rules now restrict it.* They never priced it, and were ignored; now a units account with any rate rule of its own may send only where one of them matches the product and destination, and anything else is refused before anything is charged or any unit taken: SMPP `0x418`, REST `UNRATED`, recorded as unrated. The reseller's tariff still sets the price. **No migration** (schema stays 1.134.0, no new key): update without `--migrate`, gateway first; rollback is the 0.18.0 binary. The control panel changes only its version. **Check before updating: a rate rule placed by hand on a units account starts restricting it.** |
@@ -126,6 +127,55 @@ does not.
 each release after it closed something the previous one exposed — a segment billing defect, then the
 template matching it depended on, then the placeholder grammar, then the postpaid work, then three
 defects on the credit path. Releases cluster when a seam is being worked; that is what it looks like.
+
+## Upgrading to 0.18.4
+
+0.18.4 carries **migration 1.136.0**. It adds one table, `message_fate`, empty, with one partition per
+day. It adds three rows to the settings catalogue, and corrects the catalogue row of the vendor setting
+`threadCount`. No existing table is rewritten. From 0.18.3, update with
+`fireflo-install update --migrate`, the gateway first and then the control panel. Control panel
+0.18.4.0 expects schema 1.136.0, and shows `threadCount` as **Send lanes**. Rolling back is the 0.18.3
+binary alone: 0.18.3 runs on schema 1.136.0 and never reads the new table. From an older release, read
+the sections below for each release you skip first.
+
+**After the update, run `fireflo env check`.** An update never adds new entries to your `fireflo.env`.
+The command tells you which entries this build needs or recommends and your file does not have. See
+[Checking the environment file](/reference/cli/fireflo#checking-the-environment-file).
+
+**What to expect in the log.** One `message.fate mode=shadow retentionDays=8 …` line at start, and one
+`send.lanes` line for each vendor. After a start that follows a kill, also
+`message.fate.replay.done records=N ms=T` once the state records the last run left are written.
+
+**Nothing needs doing.** The three new settings are optional; leave them as they are. A vendor where
+you once set `threadCount` by hand keeps your number. Remove it to let the gateway choose: see
+[Vendors](/platform/connections/vendors#send-lanes).
+
+**One change for integrators.** A submit refused because its hand-off was unclear — SMPP `0x14`
+(`ESME_RMSGQFUL`) with no message id, REST `503` `OUTCOME_UNKNOWN`, gRPC `UNKNOWN` — gets the same
+answer as before. What happens to its money has changed:
+
+| Where the message was | What happens |
+| :--- | :--- |
+| Already at a vendor | It is delivered, and stays charged |
+| Still inside the gateway | It is stopped before it is sent, and refunded within about a second |
+| It never arrived inside the gateway | It is refunded about one minute after the refusal. 0.18.3 refunded it at once |
+
+The immediate refund of 0.18.3 is what let a refunded message be delivered. A client should still
+retry, with the same `client_ref`. A retry sent at once on a nearly empty balance can be refused for
+lack of credit until the refund arrives, for up to about a minute.
+
+**Watch one number for a week.** Health `message_fate.mismatches_1h` counts the times in the last hour
+that the state record and the existing checks disagreed. It should stay at 0. 0.18.5 is planned to let
+the record decide, so if it does not stay at 0 on your gateway, keep running and tell
+**support@fireflo.au**. See [The state record of each message](/platform/operations/message-state-record).
+
+Known in this release:
+
+- **After the gateway is killed** (not after a normal stop), a message the vendor had taken, but whose
+  answer the gateway had not yet handled, is sent again. On a test box that was up to 49 messages for
+  each kill at 500 messages a second. Planned for 0.18.5.
+- **A few two-part messages can lose the call record of part 1** the same way. Planned for 0.18.5.
+- **The state record changes no decision** in this release.
 
 ## Upgrading to 0.18.3
 

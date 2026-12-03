@@ -11,6 +11,7 @@ verb, and knowing which is most of knowing how to use it.
 | `db`, `bootstrap`, `import`, `show` | The database directly | No |
 | `send`, `selftest` | The **message** port, as a customer would (`selftest` reads the database too) | Yes |
 | `load` | An **SMPP listener**, as a customer would — nothing else | Yes |
+| `env` | The `fireflo.env` file only — from 0.18.4 | No |
 | everything else | The **operational** port, 9000 by default | Yes |
 
 <Warning>
@@ -437,6 +438,41 @@ like* test data, because on a configuration database that is how you delete a cu
 `--reset-database` empties every table, back to the state just after `db migrate`. It refuses unless
 `FIREFLO_DB_RESET=true`, refuses while the gateway is reachable, and asks you to type the database
 name.
+
+## Checking the environment file
+
+From 0.18.4. An install's `fireflo.env` is written once, when the gateway is installed. An update never
+adds to it, so entries that later releases read are quietly missing. `fireflo env check` compares the
+file with what this build reads.
+
+```bash
+sudo fireflo env                                  # every entry this build reads: set, empty, placeholder, commented out or missing
+sudo fireflo env check                            # what is missing or wrong
+sudo fireflo env check --print-missing            # every missing recommended entry, commented out, ready to paste
+sudo fireflo env check --file /path/to/fireflo.env   # check another file
+```
+
+It reads the file and nothing else: it needs no running gateway and no database, and it changes
+nothing. **It never prints a value**, only names and states, so you can paste its output into a
+support ticket. The file holds secrets and only its owner can read it, hence `sudo`.
+
+`check` sorts what it finds into four groups:
+
+| Group | What it lists | Exit code |
+| :--- | :--- | :--- |
+| **Missing and needed now** | An entry this configuration cannot run without, and why it is needed | `1` |
+| **Missing, recommended** | An entry this release documents that your file does not set or show in a comment, with its default and what it does. When more than five are missing, the five newest are shown with a count of the rest; `--print-missing` prints them all | — |
+| **Set but obsolete or unknown** | An entry nothing reads any more, or a name nothing reads at all, with the nearest real name when there is one | `1` for a switch that stops the gateway starting |
+| **Set but suspicious** | For example an empty value, a placeholder, a line set twice, or a file other accounts can read | `1` for a value the gateway refuses |
+
+Exit code `0` means nothing must be fixed; the notes may still be worth reading. `1` means something
+must be fixed before the gateway can run as configured. `2` means the file could not be read.
+
+`--print-missing` does not edit the file. Read what it prints, paste what you want into `fireflo.env`,
+remove the `#` from what you mean to set, and restart the gateway.
+
+`fireflo-install update` points at this command when the new release reads entries your file does not
+have.
 
 ## Environment
 

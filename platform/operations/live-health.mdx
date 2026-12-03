@@ -131,6 +131,19 @@ On a **listener** it usually means no customer is connected right now — which 
 broken. That is why a listener with nobody bound is not painted red the way a vendor with no session
 is.
 
+## Fields added in 0.18.4
+
+| Field | Means |
+| :--- | :--- |
+| `message_fate` | The state record of each message: `mode`, `mismatches_1h`, `unsettled_returned` and `replaying`. `mismatches_1h` should stay at 0. See [The state record of each message](/platform/operations/message-state-record#health) |
+| `send_lanes`, `send_lanes_source` (each vendor in `workers`) | How many send lanes the vendor runs now, and whether the gateway chose the number (`derived`) or it is the vendor's `threadCount` (`set`) |
+| `window_in_flight`, `window_capacity` (each vendor in `workers`) | Messages sent on the vendor's sending binds and not yet answered, and the slots their windows have. In flight at capacity with a deep queue means the vendor's answers are the limit. See [Send lanes](/platform/connections/vendors#send-lanes) |
+
+**A stuck database writer shows sooner.** `persist_streams` lists each lane that writes to the
+database, with `stalled_seconds` (0 while it is writing). From 0.18.4 a lane whose writer has sat on
+one batch for 10 seconds shows it there at once, instead of only after the stall watchdog's period
+(`smsg.persist.stall.seconds`, 60 by default).
+
 ## In the control panel
 
 The **health pill** in the header of every panel page reads this endpoint: a dot, a word such as

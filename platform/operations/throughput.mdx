@@ -100,6 +100,11 @@ A submits-per-message ratio above 1 is the number that tells you which situation
   <Step title="Loss at the attempt ceiling">
     `message.dropped reason=maxAttempts` is the end state of all of the above.
   </Step>
+  <Step title="Window in flight against window capacity">
+    From 0.18.4, health shows `window_in_flight` and `window_capacity` for each vendor. With a deep
+    queue, in flight at capacity means the vendor's answers are the limit; well under capacity means
+    the send lanes are. See [Send lanes](/platform/connections/vendors#send-lanes).
+  </Step>
 </Steps>
 
 ## Caveats

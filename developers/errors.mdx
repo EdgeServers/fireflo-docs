@@ -114,9 +114,15 @@ without one is not.
 </Accordion>
 
 <Accordion title="503 OUTCOME_UNKNOWN">
-The gateway could not confirm the hand-off of your message in time. From 0.18.2 it was refused: the
-charge is given back at once, it will not be sent, and its `client_ref` is free again, so **a retry is
-safe** and is a new message. The `messageId` in the answer names the refused message.
+The gateway could not confirm the hand-off of your message in time. From 0.18.2 it was refused: it
+is not sent from then on, and its `client_ref` is free again, so **a retry is safe** and is a new
+message. The `messageId` in the answer names the refused message.
+
+**From 0.18.4 the charge is given back once the gateway knows the message was not sent**: within about
+a second, or about one minute after the refusal when the message never arrived inside the gateway.
+0.18.2 and 0.18.3 gave it back at once. If a vendor already had the message, it is delivered and stays
+charged. Retry with the same `client_ref`. A retry on a nearly empty balance can be refused for lack of
+credit until the refund arrives.
 
 Before 0.18.2 such a message could still be sent and stayed charged, so retry it only with the same
 `client_ref` when you cannot be sure which version your provider runs.

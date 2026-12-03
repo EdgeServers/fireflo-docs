@@ -1,0 +1,146 @@
+---
+title: "The state record of each message"
+description: "From 0.18.4 the gateway keeps one row per message that says whether a vendor took it or its money went back. In 0.18.4 it only records. What it holds, its three settings, and what to watch."
+---
+
+From 0.18.4. The gateway keeps **one state record for each message**: one row in the table
+`message_fate` that says what became of the message's money.
+
+| State | Written when |
+| :--- | :--- |
+| **SENT** | A vendor accepts the message, or any part of it. The row names the first vendor that accepted it and which parts were accepted |
+| **RETURNED** | The message's money and units go back after it was handed on inside the gateway, with the reason: it expired, it was voided, the vendor refused it, it had no route, a filter stopped it, it was purged, or its hand-off was unclear |
+| *no row* | The message is still on its way. A message refused at the door — no credit, a full queue, a template refusal — has no row either: it was never handed on |
+
+A message that a vendor took can never be made RETURNED. When two parts of the gateway try to give
+back the same message, the second one finds the row of the first.
+
+## In 0.18.4 the record only records
+
+Up to 0.18.3, "was this message sent?" and "was its money given back?" are answered from several
+tables, each with its own check that the answer is given only once. The state record is meant to be
+the one place that every part of the gateway writes and asks.
+
+**In 0.18.4 it decides nothing.** Every refund, every send and every drop is decided exactly as in
+0.18.3, by the existing checks. Each time one of those checks answers, the gateway also asks the state
+record, compares the two answers, and counts a disagreement. The existing check's answer is the one
+used. If a write or a lookup fails — the database is away, a queue is full — it is counted and nothing
+else happens: the message carries on as it would have.
+
+**The plan for 0.18.5 is to let the record decide.** Before that, it must agree with the existing
+checks on real traffic. That is why 0.18.4 records it and counts every disagreement.
+
+## Settings
+
+All three are optional. The control panel's Gateway settings page lists them. Each is read at start:
+restart the gateway to change it.
+
+| Key | Scope | Default | What it controls |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | global (the whole gateway) | `shadow` | Whether the state record is kept. `shadow`: written and compared with the existing checks, deciding nothing. `off`: nothing is written to or read from `message_fate`, and the gateway behaves exactly as 0.18.3. Any other value is read as `off`, and the log says so once at start |
+| `smsg.message.fate.retention.days` | global | `8` | How many days of state records are kept. The table has one partition a day; older days are dropped. A value under `3` is read as `3` |
+| `smsg.persist.linger.ms.fate` | global | `20` | How long, in milliseconds, the writer of SENT records waits to fill a batch before it writes it. A full batch never waits |
+
+**Keep the records at least as long as your Kafka topics keep messages.** On the Kafka backbone the
+gateway warns at start (`message.fate.retention.short`) when `smsg.kafka.retention.hours` is longer
+than `smsg.message.fate.retention.days`.
+
+## What to watch
+
+### Health
+
+`/ops/health` has a `message_fate` block:
+
+| Field | Means |
+| :--- | :--- |
+| `mode` | `shadow` or `off`, from `smsg.message.fate.mode` |
+| `mismatches_1h` | How often, in the last hour, the state record and an existing check disagreed. Messages from before the record began are left out. **It should stay at 0** |
+| `unsettled_returned` | Give-backs written in the record as RETURNED but not yet issued. Counted once a minute, and empty until the first count. It should stay at 0 |
+| `replaying` | `true` while this node is still writing the SENT records the last run left in its local log; `false` from the moment `message.fate.replay.done` is logged |
+
+The writer of SENT records is one of the database write lanes in health's `persist_streams`, like the
+writer of call records.
+
+### Metrics
+
+| Metric | Counts |
+| :--- | :--- |
+| `fireflo_message_fate_written_total` | State records written or changed, by `transition`: `sent` (a new SENT record), `sent_merged` (a further part of a long message accepted), `sent_after_return` (a vendor took a message after its money went back) |
+| `fireflo_message_fate_mismatch_total` | Disagreements, labelled by `guard` (the existing check that decided) and `kind` (below) |
+
+### Log lines
+
+```text
+message.fate mode=shadow retentionDays=8 since=… replaying=…: SENT and RETURNED records are written and compared with the existing guards, which still decide everything
+message.fate.replay.done records=N ms=T: the SENT records the previous process left are written
+message.fate.mismatch guard=… kind=… serial=… … total=N
+```
+
+The first line is written once at start. With `smsg.message.fate.mode=off` it reads
+`message.fate mode=off` instead. If the database has no `message_fate` table — the update ran without
+`--migrate` — the gateway says so in a warning and records nothing.
+
+The second line comes once after a start, when the records the previous run had not yet written are in
+the database. `records` is how many there were and `ms` how long it took.
+
+The third line is written at most once every ten seconds. `serial` is the message's id; look it up in
+the call records.
+
+## When the record disagrees
+
+A disagreement is never an error, and it never changes what happens to a message. It says that the
+state record would have answered differently, and where.
+
+| `kind` | Means | Expected? |
+| :--- | :--- | :--- |
+| `would_not_refund_sent` | A charge went back for a message the record says a vendor took | Only after a vendor reads its queue again, or after a crash. Look the message up: if it was delivered, the refund was wrong |
+| `would_not_refund_twice` | A charge went back for a message whose charge had already gone back | No |
+| `would_refund_unclaimed` | An existing check refused to give money back, and the record alone would have given it back | No |
+| `would_drop_sent_elsewhere` | A vendor would send a message that another vendor already took | After a message is re-routed and then read again |
+| `would_skip_parts` | Some parts of a long message were taken, not all | After a crash in the middle of a long message |
+| `fate_missing_recent` | The existing check knows the message, the record does not yet: it is probably still waiting to be written | After a restart with records still to write, or while the database is slow. It should fall back to 0 |
+| `old_missing_recent` | The reverse: the record knows the message, the existing tables not yet | As above |
+| `fate_missing_old` | The message was made before the gateway began to keep the record, or before the oldest day kept | Not a disagreement, and left out of `mismatches_1h`. It fades out over the retention |
+| `other` | Anything else | No |
+
+**What to do.** Keep the gateway running: in 0.18.4 the record decides nothing, so a disagreement does
+no harm. If `mismatches_1h` does not stay at 0, or you see a kind marked "No" above, send the
+`message.fate.mismatch` lines, with the gateway version, to **support@fireflo.au**. `mismatches_1h`
+should stay at 0 for a week on your gateway before you take the release that lets the record decide.
+
+## What it costs
+
+Measured on a test box at 500 messages a second:
+
+- about **18% more rows** written to the database;
+- about **300 bytes** for each message;
+- **no measurable change** in latency.
+
+SENT records are written behind the message, in batches, like call records: no vendor session waits
+on the database for them. A long message's further parts update the same row. Give-backs are rare and
+write one row each.
+
+## Switching it off
+
+Set `smsg.message.fate.mode=off` and restart the gateway. It then writes and reads nothing, as 0.18.3
+did. The table stays and is ignored. Nothing else changes, because in 0.18.4 nothing depends on the
+record.
+
+Rolling back to the 0.18.3 binary needs nothing either: it never reads the table.
+
+## After the update
+
+`fireflo-install update --migrate` creates the table, empty, with its partitions. Nothing existing is
+rewritten. Messages sent before the update have no row: a check that asks about one is counted as
+`fate_missing_old`, not as a disagreement.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Versioning and upgrading" icon="code-branch" href="/platform/project/releases#upgrading-to-0184">
+    What 0.18.4 changes, and what is still known in it.
+  </Card>
+  <Card title="Live health" icon="heart-pulse" href="/platform/operations/live-health">
+    The `/ops/health` endpoint and the fields worth alerting on.
+  </Card>
+</CardGroup>

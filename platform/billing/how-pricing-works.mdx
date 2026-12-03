@@ -25,6 +25,11 @@ Cost is **recomputed on every attempt**. A message re-routed after a NACK goes t
 at a different cost, and each attempt is costed separately — while the customer is charged **once**,
 however many vendors were tried.
 
+**A re-routed message is priced once in the call records too** (from 0.18.4). When the first vendor
+answered late and the second vendor also accepted the message, both call records used to carry the
+price. The customer was charged once, but revenue read from the call records was too high. Now only
+the first acceptance carries the price; the other call record has none.
+
 ## The rate table
 
 Rates use the routing grammar with the amount where routing puts the target:

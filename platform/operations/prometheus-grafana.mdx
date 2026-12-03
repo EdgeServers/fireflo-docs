@@ -45,6 +45,8 @@ than as a broken monitor.
 | `fireflo_webhook_retry_pending` | From 0.12.15. Webhook attempts waiting in memory for their turn or their backoff; capped by `smsg.webhook.retry.pending.max` |
 | `fireflo_webhook_retry_dropped_total` | From 0.12.15. **Receipts lost.** Attempts evicted because that store was full — a customer endpoint has been down longer than the store can hold its traffic |
 | `fireflo_balance_refills_attempted` / `_failed` | Block reservations started, and those that found nothing |
+| `fireflo_message_fate_written_total` | From 0.18.4. State records written or changed, by `transition`: `sent` (a new SENT record), `sent_merged` (a further part accepted) and `sent_after_return` (a vendor took a message after its money went back). See [The state record of each message](/platform/operations/message-state-record) |
+| `fireflo_message_fate_mismatch_total{guard,kind}` | From 0.18.4. Times the state record disagreed with the existing check that decided. In 0.18.4 it changes nothing; it should stay flat. If it rises, tell support@fireflo.au |
 
 All but the `_total` counters are gauges read at scrape time, so **none of them costs anything per
 message** beyond one increment on a path that was already waiting.

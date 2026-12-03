@@ -170,6 +170,25 @@ What the check cannot see:
   and may be sent there again. It is charged once.
 - **Call records not yet written.** A record still waiting in the gateway's local write-behind log
   right after a restart is not seen, so a message sent in the last moments before a restart can still
-  be sent again. It is charged once.
+  be sent again. It is charged once. From 0.18.4 the vendor waits for those records: see below.
+- **After the gateway is killed** (not after a normal stop), a message the vendor had taken, but whose
+  answer the gateway had not yet handled, is sent again: nothing written down says it was sent. A few
+  two-part messages can lose the call record of part 1 the same way. Both are planned for 0.18.5.
+
+**From 0.18.4, after the gateway is killed, a vendor waits for the last run's call records.** The
+records the killed run had not yet written are in its local log and are written at the next start.
+Until they are, a vendor holds the messages it reads again that may have been sent, instead of judging
+them against call records that are not there yet. It checks again every five seconds and waits at most
+two minutes. The log says when it starts and stops waiting:
+
+```text
+vendor.guard.backlog.wait: the call records the previous process left in the local log are not written yet, …
+vendor.guard.backlog.written after=Tms: the call records the previous process left are written; …
+vendor.guard.backlog.gaveup after=Tms: the call records the previous process left are still not written; …
+```
+
+`gaveup` is a warning: after two minutes the vendor goes on with the call records as they are, so a
+message whose record is still in the local log can be sent again. Before 0.18.4 the vendor did not
+wait, and such a message could be sent a second time.
 
 What to do when it happens: [A vendor reads its queue again](/platform/troubleshooting/vendor-reads-its-queue-again).

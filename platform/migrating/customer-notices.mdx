@@ -192,6 +192,14 @@ SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
 
 **Say that nothing was charged.** Every one of these refusals was refunded or never charged.
 
+<Note>
+**From 0.18.4 an `outcomeUnknown` refusal is refunded a little later, not at once**: within about a
+second when the message is stopped inside the gateway, about one minute after the refusal when it never
+arrived there. A message a vendor already had is delivered and stays charged. A customer who retries
+at once on a nearly empty balance can be refused for lack of credit until the refund arrives. See
+[Upgrading to 0.18.4](/platform/project/releases#upgrading-to-0184).
+</Note>
+
 ## Two sentences that must not be softened
 
 Whatever else is rewritten to suit your platform's voice, these survive intact:

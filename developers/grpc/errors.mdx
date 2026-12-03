@@ -28,7 +28,7 @@ On a [`SendStream`](/developers/grpc/sending#sendstream-many-messages-on-one-str
 | `code` | The error code, as in the table below. |
 | `message` | The REST error message, word for word. It is also the gRPC status message. |
 | `retry_after_seconds` | When a retry helps: how long to wait, as REST's `Retry-After`. |
-| `message_id` | `OUTCOME_UNKNOWN` only: the id the refused message would have had. From 0.18.2 it is never sent. |
+| `message_id` | `OUTCOME_UNKNOWN` only: the id the refused message would have had. From 0.18.2 it is not sent from then on. |
 | `field` | `INVALID_ARGUMENT` only: the request field at fault, as named in the proto. |
 
 **Branch on `code`, not on `message`.** The message is for a person reading a log and may be worded
@@ -60,7 +60,7 @@ delay, for client libraries that honour it.
 | The destination's carrier is backed up / not connected | 503 | `UNAVAILABLE` | `VENDOR_BACKLOG` / `VENDOR_UNAVAILABLE` | 30 s | Retry after the delay. |
 | The gateway's database is not keeping up | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Retry after the delay. |
 | Your `client_ref` could not be checked, or a first send with it is still in flight after 6.5 s (from 0.18.2) | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Retry after the delay **with the same `client_ref`**. Nothing was charged. Once the first send has finished, the retry gets its answer. |
-| **The hand-off did not answer** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, with `message_id` | 5 s, no `RetryInfo` | From 0.18.2 refused, refunded and never sent: retry. Before 0.18.2, retry only with the same `client_ref`. See below. |
+| **The hand-off did not answer** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, with `message_id` | 5 s, no `RetryInfo` | From 0.18.2 refused and not sent from then on: retry. From 0.18.4 refunded within about a second to a minute, unless a vendor already had it. Before 0.18.2, retry only with the same `client_ref`. See below. |
 | Accepted and could not be queued | 500 | `INTERNAL` | `CANNOT_SEND` | — | Any charge is reversed. Retry with the same `client_ref`. |
 | A message over the size limit | — | `RESOURCE_EXHAUSTED` | none — raised by the transport | — | Send it smaller. |
 | Too many calls held open: receipt streams, pulls or send streams on one session, calls on one connection, or long-lived calls from one address (from 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Close calls you no longer use, or share one stream. The defaults are 4 `Subscribe`, 8 `Pull` and 16 `SendStream` per session. |
@@ -77,10 +77,21 @@ With no `ErrorDetail` at all, the request was too large and will never succeed a
 
 The gateway could not confirm the hand-off of the message in time.
 
-**From 0.18.2 the message is refused.** Its charge is given back at once, it is never sent — even if
-it reaches the gateway's queue later — and its `client_ref` is freed. A retry, with or without the
-same `client_ref`, is a new message, and is safe. The `message_id` in the detail names the refused
-message.
+**From 0.18.2 the message is refused.** It is not sent from then on — even if it reaches the
+gateway's queue later — and its `client_ref` is freed. A retry, with or without the same
+`client_ref`, is a new message, and is safe. The `message_id` in the detail names the refused message.
+
+**From 0.18.4 its charge goes back once the gateway knows it was not sent**, where 0.18.2 and 0.18.3
+gave it back at once:
+
+| Where the message was | What happens |
+| :--- | :--- |
+| Already at a vendor | It is delivered, and stays charged. A retry is a second message |
+| Still inside the gateway | It is stopped before it is sent, and refunded within about a second |
+| It never arrived inside the gateway | It is refunded about one minute after the refusal |
+
+Retry with the same `client_ref`. A retry on a nearly empty balance can be refused for lack of credit
+until the refund arrives.
 
 <Warning>
 **Before 0.18.2 the message could still be on its way, and stayed charged.** That is why the code is

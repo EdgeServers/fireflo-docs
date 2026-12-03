@@ -151,6 +151,70 @@ If that counter climbs while the vendor's queue stays deep, the ceiling is the w
 number of binds, not `tps`. Ask the carrier for a larger window or more binds before lowering `tps`.
 </Tip>
 
+## Send lanes
+
+A vendor sends through a number of **send lanes**. A lane takes one message from the vendor's queue,
+waits for the vendor's `tps` to allow it, and hands the message to one of the vendor's binds. It takes
+the next message only when that hand-off is done. The hand-off includes waiting for a free slot in the
+bind's window and writing the message to the connection; it does not wait for the vendor's answer.
+
+Four settings decide how fast a vendor sends. All four are set **per vendor**, and the lowest limit
+wins:
+
+| Setting | Key | Scope | What it limits |
+| :--- | :--- | :--- | :--- |
+| Rate | `tps` | one vendor | The most messages per second sent to this vendor. `0` means no limit |
+| Send lanes | `threadCount` | one vendor (or every vendor, as `outSms.default.threadCount`) | How many messages are handed to the binds at the same time, so how fast messages reach the binds |
+| Binds | `connections.transceivers` + `connections.transmitters` | one vendor | How many sending sessions the vendor has. Receiver binds do not send |
+| Window | `windowSize` | one vendor, for each bind | How many messages may wait for the vendor's answer at once on one bind. Binds × window is the most in flight at once |
+
+**From 0.18.4, leave `threadCount` unset and the gateway chooses.** It uses one lane for every 40
+messages a second of the vendor's `tps`:
+
+- at least 4 and at most 64;
+- never more than binds × window, because a lane past the window's free slots can only wait;
+- with `tps` at `0` (no limit), two lanes for each sending bind.
+
+A `tps` of 1000 gives 25 lanes. The count follows changes to `tps`, the bind counts and `threadCount`
+**without a restart**: new lanes start at once, and lanes no longer needed stop as soon as they are
+idle, never with a message in hand. Sending binds are counted on the main host and on each of
+`extra.hosts`; receivers and backup hosts do not count.
+
+Up to 0.18.3 a vendor had 4 lanes unless `threadCount` was set, which held a fast vendor well below
+its `tps`.
+
+**When `threadCount` is set, your number is used**, as before. `0`, a negative number or something
+that is not a number counts as not set. If you set `threadCount` by hand in the past to make a vendor
+faster, remove it and let the gateway choose. The control panel shows the setting as **Send lanes**.
+
+The gateway writes one line when a vendor starts and each time the count changes:
+
+```text
+send.lanes worker=smppclient.acme lanes=25 source=derived tps=1000 binds=5 window=100 (start)
+```
+
+`source` is `derived` when the gateway chose the number, and `set` when it is your `threadCount`.
+The end of the line says why it was written, and after a change also the count before it.
+
+Health shows the same for each vendor, in `workers[]`:
+
+| Field | Means |
+| :--- | :--- |
+| `send_lanes` | How many send lanes the vendor runs now |
+| `send_lanes_source` | `derived` or `set`, as in the log line |
+| `window_in_flight` | Messages sent on the vendor's sending binds and not yet answered |
+| `window_capacity` | The slots the windows of those binds have |
+
+**These two numbers tell you what holds a vendor below its `tps`.** With a deep queue:
+
+- `window_in_flight` at or near `window_capacity`: the vendor's answers are the limit. More lanes
+  would only wait for a slot. Ask the vendor for more binds or a larger window.
+- `window_in_flight` well under `window_capacity`, and the measured rate flat below `tps`: the lanes
+  are the limit. Raise `threadCount`, or remove it so that it follows `tps`.
+
+Lanes run side by side, so two messages to one number can reach the vendor in either order. The parts
+of one long message are still handed to one bind by one lane, in order.
+
 ## Recipient number format
 
 Recipients reach a vendor exactly as your customers sent them unless you turn on **Convert recipient

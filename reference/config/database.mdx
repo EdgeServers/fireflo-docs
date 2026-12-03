@@ -72,6 +72,19 @@ with fewer conditions. Dropping a condition would make the rule match *more* tra
 would be silent and would route or price the wrong things.
 </Warning>
 
+## The message state record
+
+From 0.18.4. Three settings for the table `message_fate`, one row per message that says whether a
+vendor took it or its money went back. In 0.18.4 the record only records; it decides nothing. All three
+are read at start: restart to change them. What the record is and what to watch:
+[The state record of each message](/platform/operations/message-state-record).
+
+| Property | Scope | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | global | `shadow` | `shadow`: write the record and compare it with the existing checks, deciding nothing. `off`: write and read nothing, exactly as 0.18.3. Any other value is read as `off`. |
+| `smsg.message.fate.retention.days` | global | `8` | Days of records kept, one partition a day. Under `3` is read as `3`. Keep it at least as long as `smsg.kafka.retention.hours` on the Kafka backbone. |
+| `smsg.persist.linger.ms.fate` | global | `20` | Milliseconds the writer of SENT records waits to fill a batch. A full batch never waits. |
+
 ## What changes when you are in `db` mode
 
 - A change takes up to one poll interval, against roughly 200 ms for a file edit.
