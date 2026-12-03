@@ -156,7 +156,8 @@ Uma linha por recusa, com `reason` e, desde V1.27.0, o código de status do forn
 fornecedor foi o que recusou.
 
 **Uma linha recusada não carrega dinheiro.** `price`, `cost` e `margin` são `NULL` porque o crédito
-foi devolvido no momento da recusa, o que permite que queries de receita somem essas colunas sem um
+foi devolvido na recusa (para um envio recusado porque o repasse dele foi incerto, a partir da 0.18.4
+até cerca de um minuto depois), o que permite que queries de receita somem essas colunas sem um
 filtro de desfecho.
 
 ## `usage_daily`
@@ -171,6 +172,30 @@ de novo, e é por isso que é idempotente.
 O purge **recusa apagar qualquer dia sem uma linha `usage_daily`**, e recusa a execução inteira em
 vez de pular. Apagar um dia não sumarizado destrói o registro de consumo permanentemente.
 </Warning>
+
+## `message_fate`
+
+A partir da 0.18.4 (schema 1.136.0). Uma linha por mensagem: **SENT** assim que um fornecedor aceita
+qualquer parte dela, **RETURNED** assim que o dinheiro e as unidades dela voltam depois que ela foi
+repassada. Sem linha significa que a mensagem ainda está a caminho. Na 0.18.4 a linha é gravada e
+comparada com as verificações existentes, e não decide nada. Veja
+[O registro de estado de cada mensagem](/platform/operations/message-state-record).
+
+| Coluna | Guarda |
+| :--- | :--- |
+| `serial` | O id da mensagem. Uma parte de uma mensagem longa compartilha a linha da sua mensagem |
+| `created_day` | O dia UTC no id da mensagem. Com `serial`, a chave; a tabela tem uma partição por dia |
+| `account_id` | A conta cobrada |
+| `state` | `SENT` ou `RETURNED` |
+| `reason` | Só RETURNED: por que o dinheiro voltou, como `expired_queue`, `vendor_refused`, `no_route` ou `outcome_unknown` |
+| `vendor` | Só SENT: o primeiro fornecedor que aceitou alguma parte |
+| `parts`, `parts_sent` | Quantas partes a mensagem tem, e quais delas um fornecedor aceitou |
+| `amount`, `unit_parts` | Só RETURNED: o dinheiro e as unidades devolvidos |
+| `settled` | Só RETURNED: se a devolução foi feita |
+| `conflict` | `sent_after_return` quando um fornecedor aceitou a mensagem depois que o dinheiro dela voltou |
+| `decided_at`, `decided_by` | Quando o estado foi decidido, e por qual nó do gateway |
+
+Dias mais antigos que `smsg.message.fate.retention.days` (8 por padrão) são descartados.
 
 ## Relacionados
 

@@ -118,9 +118,14 @@ recusado desse jeito; um envio sem ele não é.
 
 <Accordion title="503 OUTCOME_UNKNOWN">
 O gateway não conseguiu confirmar a tempo o repasse da sua mensagem. A partir da 0.18.2 ela foi
-recusada: a cobrança é devolvida na hora, ela não será enviada e o `client_ref` dela fica livre de
-novo, então **um retry é seguro** e é uma mensagem nova. O `messageId` na resposta identifica a
-mensagem recusada.
+recusada: ela não é enviada daí em diante, e o `client_ref` dela fica livre de novo, então **um retry
+é seguro** e é uma mensagem nova. O `messageId` na resposta identifica a mensagem recusada.
+
+**A partir da 0.18.4 a cobrança é devolvida assim que o gateway sabe que a mensagem não foi enviada**:
+em cerca de um segundo, ou cerca de um minuto depois da recusa quando a mensagem nunca chegou ao
+gateway. A 0.18.2 e a 0.18.3 a devolviam na hora. Se um fornecedor já tinha a mensagem, ela é entregue
+e continua cobrada. Repita com o mesmo `client_ref`. Um retry com saldo quase zerado pode ser recusado
+por falta de crédito até o reembolso chegar.
 
 Antes da 0.18.2, uma mensagem assim ainda podia ser enviada e continuava cobrada, então só a repita
 com o mesmo `client_ref` quando não tiver certeza de qual versão o seu provedor usa.

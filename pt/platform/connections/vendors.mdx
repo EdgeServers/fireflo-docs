@@ -108,6 +108,72 @@ localmente; `status.retry.router` empurra de volta para outra rota.
 primeira resposta em vez de após vinte. Operadoras que significam overload transitório por ele são
 reincluídas por vendor: `status.retry.worker = 20,88,69`.
 
+## Lanes de envio
+
+Um fornecedor envia por um certo número de **lanes de envio**. Uma lane pega uma mensagem da fila do
+fornecedor, espera o `tps` do fornecedor permitir, e passa a mensagem para um dos binds do fornecedor.
+Ela só pega a próxima mensagem quando esse repasse termina. O repasse inclui esperar uma vaga livre na
+janela do bind e gravar a mensagem na conexão; ele não espera a resposta do fornecedor.
+
+Quatro configurações decidem a velocidade de envio de um fornecedor. As quatro são definidas **por
+fornecedor**, e o limite mais baixo vence:
+
+| Configuração | Chave | Escopo | O que ela limita |
+| :--- | :--- | :--- | :--- |
+| Taxa | `tps` | um fornecedor | O máximo de mensagens por segundo enviadas a este fornecedor. `0` significa sem limite |
+| Lanes de envio | `threadCount` | um fornecedor (ou todos os fornecedores, como `outSms.default.threadCount`) | Quantas mensagens são passadas aos binds ao mesmo tempo, ou seja, a velocidade com que as mensagens chegam aos binds |
+| Binds | `connections.transceivers` + `connections.transmitters` | um fornecedor | Quantas sessões de envio o fornecedor tem. Binds receiver não enviam |
+| Janela | `windowSize` | um fornecedor, para cada bind | Quantas mensagens podem esperar ao mesmo tempo pela resposta do fornecedor em um bind. Binds × janela é o máximo em trânsito ao mesmo tempo |
+
+**A partir da 0.18.4, deixe `threadCount` sem valor e o gateway escolhe.** Ele usa uma lane para cada
+40 mensagens por segundo do `tps` do fornecedor:
+
+- no mínimo 4 e no máximo 64;
+- nunca mais que binds × janela, porque uma lane além das vagas livres da janela só pode esperar;
+- com `tps` em `0` (sem limite), duas lanes para cada bind de envio.
+
+Um `tps` de 1000 dá 25 lanes. O número acompanha mudanças no `tps`, nas contagens de binds e no
+`threadCount` **sem reinício**: lanes novas começam na hora, e lanes que não são mais necessárias param
+assim que ficam ociosas, nunca com uma mensagem em mãos. Os binds de envio são contados no host
+principal e em cada um dos `extra.hosts`; receivers e hosts de reserva não contam.
+
+Até a 0.18.3 um fornecedor tinha 4 lanes, a não ser que `threadCount` estivesse definido, o que
+segurava um fornecedor rápido bem abaixo do seu `tps`.
+
+**Quando `threadCount` está definido, o seu número é usado**, como antes. `0`, um número negativo ou
+algo que não é número conta como não definido. Se você definiu `threadCount` à mão no passado para
+deixar um fornecedor mais rápido, remova-o e deixe o gateway escolher. O painel de controle mostra a
+configuração como **Send lanes**.
+
+O gateway grava uma linha quando um fornecedor inicia e a cada vez que o número muda:
+
+```text
+send.lanes worker=smppclient.acme lanes=25 source=derived tps=1000 binds=5 window=100 (start)
+```
+
+`source` é `derived` quando o gateway escolheu o número, e `set` quando é o seu `threadCount`. O fim da
+linha diz por que ela foi gravada e, depois de uma mudança, também o número de antes.
+
+O health mostra o mesmo para cada fornecedor, em `workers[]`:
+
+| Campo | Significado |
+| :--- | :--- |
+| `send_lanes` | Quantas lanes de envio o fornecedor roda agora |
+| `send_lanes_source` | `derived` ou `set`, como na linha de log |
+| `window_in_flight` | Mensagens enviadas nos binds de envio do fornecedor e ainda sem resposta |
+| `window_capacity` | As vagas que as janelas desses binds têm |
+
+**Esses dois números dizem o que segura um fornecedor abaixo do seu `tps`.** Com uma fila funda:
+
+- `window_in_flight` igual ou perto de `window_capacity`: as respostas do fornecedor são o limite. Mais
+  lanes só esperariam uma vaga. Peça ao fornecedor mais binds ou uma janela maior.
+- `window_in_flight` bem abaixo de `window_capacity`, e a taxa medida parada abaixo do `tps`: as lanes
+  são o limite. Aumente `threadCount`, ou remova-o para que ele acompanhe o `tps`.
+
+As lanes rodam lado a lado, então duas mensagens para um mesmo número podem chegar ao fornecedor em
+qualquer ordem. As partes de uma mensagem longa continuam sendo passadas a um bind por uma única lane,
+em ordem.
+
 ## Formato do número do destinatário
 
 Os destinatários chegam ao fornecedor exatamente como os seus clientes os enviaram, a menos que ative

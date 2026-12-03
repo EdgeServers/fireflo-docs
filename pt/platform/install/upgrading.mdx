@@ -51,6 +51,15 @@ scripts/fireflo verify
 scripts/fireflo version      # o que está RODANDO, não o que está em disco
 ```
   </Step>
+  <Step title="Cheque o arquivo de ambiente">
+```bash
+sudo scripts/fireflo env check
+```
+    A partir da 0.18.4. Uma atualização nunca adiciona entradas novas ao `fireflo.env`. Este comando
+    lista as entradas que a nova release precisa ou recomenda e que o seu arquivo não tem, e sai com `1`
+    quando falta algo necessário. Ele nunca imprime um valor. Veja
+    [Checando o arquivo de ambiente](/reference/cli/fireflo#checando-o-arquivo-de-ambiente).
+  </Step>
 </Steps>
 
 <Note>
@@ -66,7 +75,7 @@ números.
 
 | Gateway | Painel |
 | :--- | :--- |
-| `0.18.3` | `0.18.3.0` |
+| `0.18.4` | `0.18.4.0` |
 
 O painel checa o par em runtime e reporta um mismatch na tela. Um par descasado não está
 necessariamente quebrado — mas significa que o painel está descrevendo um gateway contra o qual não

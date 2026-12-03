@@ -26,6 +26,12 @@ O cost é **recomputado em toda tentativa**. Uma mensagem re-roteada após um NA
 diferente a um custo diferente, e cada tentativa é custeada separadamente. Enquanto isso, o cliente é
 cobrado **uma vez**, quantos vendors tenham sido tentados.
 
+**Uma mensagem re-roteada também é precificada uma vez nos registros de chamada** (a partir da 0.18.4).
+Quando o primeiro fornecedor respondia tarde e o segundo fornecedor também aceitava a mensagem, os dois
+registros de chamada levavam o preço. O cliente era cobrado uma vez, mas a receita lida dos registros
+de chamada ficava alta demais. Agora só a primeira aceitação leva o preço; o outro registro de chamada
+não tem preço.
+
 ## A rate table
 
 Rates usam a gramática de roteamento com o valor onde o roteamento coloca o alvo:

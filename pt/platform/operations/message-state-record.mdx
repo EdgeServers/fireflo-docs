@@ -1,0 +1,148 @@
+---
+title: "O registro de estado de cada mensagem"
+description: "A partir da 0.18.4 o gateway mantém uma linha por mensagem que diz se um fornecedor a pegou ou se o dinheiro dela voltou. Na 0.18.4 ele só registra. O que ele guarda, suas três configurações e o que observar."
+---
+
+A partir da 0.18.4. O gateway mantém **um registro de estado para cada mensagem**: uma linha na tabela
+`message_fate` que diz o que aconteceu com o dinheiro da mensagem.
+
+| Estado | Gravado quando |
+| :--- | :--- |
+| **SENT** | Um fornecedor aceita a mensagem, ou qualquer parte dela. A linha nomeia o primeiro fornecedor que a aceitou e quais partes foram aceitas |
+| **RETURNED** | O dinheiro e as unidades da mensagem voltam depois que ela foi repassada dentro do gateway, com o motivo: ela expirou, foi anulada, o fornecedor a recusou, ela não tinha rota, um filtro a parou, ela foi purgada, ou o repasse dela foi incerto |
+| *sem linha* | A mensagem ainda está a caminho. Uma mensagem recusada na entrada — sem crédito, fila cheia, recusa de template — também não tem linha: ela nunca foi repassada |
+
+Uma mensagem que um fornecedor pegou nunca pode virar RETURNED. Quando duas partes do gateway tentam
+devolver a mesma mensagem, a segunda encontra a linha da primeira.
+
+## Na 0.18.4 o registro só registra
+
+Até a 0.18.3, "esta mensagem foi enviada?" e "o dinheiro dela foi devolvido?" são respondidas a partir
+de várias tabelas, cada uma com a sua própria verificação de que a resposta é dada uma única vez. O
+registro de estado foi pensado para ser o único lugar em que todas as partes do gateway gravam e
+perguntam.
+
+**Na 0.18.4 ele não decide nada.** Cada reembolso, cada envio e cada descarte é decidido exatamente como
+na 0.18.3, pelas verificações existentes. Cada vez que uma dessas verificações responde, o gateway
+também pergunta ao registro de estado, compara as duas respostas e conta uma discordância. A resposta
+da verificação existente é a usada. Se uma gravação ou uma consulta falha — o banco de dados está fora,
+uma fila está cheia — isso é contado e nada mais acontece: a mensagem segue como seguiria.
+
+**O plano para a 0.18.5 é deixar o registro decidir.** Antes disso, ele precisa concordar com as
+verificações existentes em tráfego real. É por isso que a 0.18.4 o grava e conta cada discordância.
+
+## Configurações
+
+As três são opcionais. A página Gateway settings do painel de controle as lista. Cada uma é lida na
+inicialização: reinicie o gateway para mudá-la.
+
+| Chave | Escopo | Padrão | O que ela controla |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | global (o gateway inteiro) | `shadow` | Se o registro de estado é mantido. `shadow`: gravado e comparado com as verificações existentes, sem decidir nada. `off`: nada é gravado em `message_fate` nem lido dela, e o gateway se comporta exatamente como a 0.18.3. Qualquer outro valor é lido como `off`, e o log diz isso uma vez na inicialização |
+| `smsg.message.fate.retention.days` | global | `8` | Quantos dias de registros de estado são mantidos. A tabela tem uma partição por dia; os dias mais antigos são descartados. Um valor abaixo de `3` é lido como `3` |
+| `smsg.persist.linger.ms.fate` | global | `20` | Quanto tempo, em milissegundos, o writer de registros SENT espera para encher um lote antes de gravá-lo. Um lote cheio nunca espera |
+
+**Mantenha os registros pelo menos pelo mesmo tempo que os seus tópicos Kafka mantêm as mensagens.** No
+backbone Kafka o gateway avisa na inicialização (`message.fate.retention.short`) quando
+`smsg.kafka.retention.hours` é mais longo que `smsg.message.fate.retention.days`.
+
+## O que observar
+
+### Health
+
+O `/ops/health` tem um bloco `message_fate`:
+
+| Campo | Significado |
+| :--- | :--- |
+| `mode` | `shadow` ou `off`, de `smsg.message.fate.mode` |
+| `mismatches_1h` | Quantas vezes, na última hora, o registro de estado e uma verificação existente discordaram. Mensagens de antes do início do registro ficam de fora. **Deve ficar em 0** |
+| `unsettled_returned` | Devoluções gravadas no registro como RETURNED mas ainda não feitas. Contado uma vez por minuto, e vazio até a primeira contagem. Deve ficar em 0 |
+| `replaying` | `true` enquanto este nó ainda grava os registros SENT que a execução anterior deixou no log local dele; `false` a partir do momento em que `message.fate.replay.done` é registrado no log |
+
+O writer de registros SENT é uma das lanes de gravação no banco de dados em `persist_streams` do health,
+como o writer de registros de chamada.
+
+### Métricas
+
+| Métrica | Conta |
+| :--- | :--- |
+| `fireflo_message_fate_written_total` | Registros de estado gravados ou alterados, por `transition`: `sent` (um registro SENT novo), `sent_merged` (mais uma parte de uma mensagem longa aceita), `sent_after_return` (um fornecedor pegou uma mensagem depois que o dinheiro dela voltou) |
+| `fireflo_message_fate_mismatch_total` | Discordâncias, rotuladas por `guard` (a verificação existente que decidiu) e `kind` (abaixo) |
+
+### Linhas de log
+
+```text
+message.fate mode=shadow retentionDays=8 since=… replaying=…: SENT and RETURNED records are written and compared with the existing guards, which still decide everything
+message.fate.replay.done records=N ms=T: the SENT records the previous process left are written
+message.fate.mismatch guard=… kind=… serial=… … total=N
+```
+
+A primeira linha é gravada uma vez na inicialização. Com `smsg.message.fate.mode=off` ela diz
+`message.fate mode=off` no lugar. Se o banco de dados não tem a tabela `message_fate` — a atualização
+rodou sem `--migrate` — o gateway diz isso num aviso e não registra nada.
+
+A segunda linha aparece uma vez depois de uma inicialização, quando os registros que a execução
+anterior ainda não tinha gravado estão no banco de dados. `records` é quantos eram e `ms` quanto tempo
+levou.
+
+A terceira linha é gravada no máximo uma vez a cada dez segundos. `serial` é o id da mensagem; procure-o
+nos registros de chamada.
+
+## Quando o registro discorda
+
+Uma discordância nunca é um erro, e nunca muda o que acontece com uma mensagem. Ela diz que o registro
+de estado teria respondido diferente, e onde.
+
+| `kind` | Significado | Esperado? |
+| :--- | :--- | :--- |
+| `would_not_refund_sent` | Uma cobrança voltou para uma mensagem que o registro diz que um fornecedor pegou | Só depois que um fornecedor relê sua fila, ou depois de uma queda. Procure a mensagem: se ela foi entregue, o reembolso estava errado |
+| `would_not_refund_twice` | Uma cobrança voltou para uma mensagem cuja cobrança já tinha voltado | Não |
+| `would_refund_unclaimed` | Uma verificação existente se recusou a devolver o dinheiro, e o registro sozinho o teria devolvido | Não |
+| `would_drop_sent_elsewhere` | Um fornecedor enviaria uma mensagem que outro fornecedor já pegou | Depois que uma mensagem é re-roteada e depois relida |
+| `would_skip_parts` | Algumas partes de uma mensagem longa foram pegas, não todas | Depois de uma queda no meio de uma mensagem longa |
+| `fate_missing_recent` | A verificação existente conhece a mensagem, o registro ainda não: ela provavelmente ainda espera para ser gravada | Depois de um reinício com registros ainda por gravar, ou enquanto o banco de dados está lento. Deve voltar a 0 |
+| `old_missing_recent` | O inverso: o registro conhece a mensagem, as tabelas existentes ainda não | Como acima |
+| `fate_missing_old` | A mensagem foi criada antes de o gateway começar a manter o registro, ou antes do dia mais antigo mantido | Não é uma discordância, e fica de fora de `mismatches_1h`. Desaparece ao longo da retenção |
+| `other` | Qualquer outra coisa | Não |
+
+**O que fazer.** Mantenha o gateway rodando: na 0.18.4 o registro não decide nada, então uma
+discordância não causa dano. Se `mismatches_1h` não ficar em 0, ou se você vir um tipo marcado "Não"
+acima, envie as linhas `message.fate.mismatch`, com a versão do gateway, para **support@fireflo.au**.
+`mismatches_1h` deve ficar em 0 por uma semana no seu gateway antes de você pegar a release que deixa o
+registro decidir.
+
+## Quanto custa
+
+Medido numa máquina de teste a 500 mensagens por segundo:
+
+- cerca de **18% mais linhas** gravadas no banco de dados;
+- cerca de **300 bytes** por mensagem;
+- **nenhuma mudança mensurável** na latência.
+
+Os registros SENT são gravados depois da mensagem, em lotes, como os registros de chamada: nenhuma
+sessão de fornecedor espera o banco de dados por eles. As partes seguintes de uma mensagem longa
+atualizam a mesma linha. Devoluções são raras e gravam uma linha cada.
+
+## Desligando
+
+Defina `smsg.message.fate.mode=off` e reinicie o gateway. Ele então não grava nem lê nada, como a
+0.18.3. A tabela fica e é ignorada. Nada mais muda, porque na 0.18.4 nada depende do registro.
+
+Voltar para o binário 0.18.3 também não exige nada: ele nunca lê a tabela.
+
+## Depois da atualização
+
+`fireflo-install update --migrate` cria a tabela, vazia, com as suas partições. Nada existente é
+reescrito. Mensagens enviadas antes da atualização não têm linha: uma verificação que pergunta sobre uma
+delas é contada como `fate_missing_old`, não como discordância.
+
+## Relacionados
+
+<CardGroup cols={2}>
+  <Card title="Versionamento e atualização" icon="code-branch" href="/platform/project/releases#atualizando-para-0184">
+    O que a 0.18.4 muda, e o que ainda é conhecido nela.
+  </Card>
+  <Card title="Saúde ao vivo" icon="heart-pulse" href="/platform/operations/live-health">
+    O endpoint `/ops/health` e os campos que valem alerta.
+  </Card>
+</CardGroup>

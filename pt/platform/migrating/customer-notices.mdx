@@ -198,6 +198,14 @@ SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
 
 **Diga que nada foi cobrado.** Cada uma dessas recusas foi reembolsada ou nunca foi cobrada.
 
+<Note>
+**A partir da 0.18.4 uma recusa `outcomeUnknown` é reembolsada um pouco depois, não na hora**: em
+cerca de um segundo quando a mensagem é parada dentro do gateway, cerca de um minuto depois da recusa
+quando ela nunca chegou ao gateway. Uma mensagem que um fornecedor já tinha é entregue e continua
+cobrada. Um cliente que repete na hora com saldo quase zerado pode ser recusado por falta de crédito
+até o reembolso chegar. Veja [Atualizando para 0.18.4](/platform/project/releases#atualizando-para-0184).
+</Note>
+
 ## Duas frases que não podem ser suavizadas
 
 Seja o que for reescrito para se adequar à voz da sua plataforma, estas sobrevivem intactas:

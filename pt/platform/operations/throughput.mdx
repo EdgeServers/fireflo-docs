@@ -103,6 +103,12 @@ você está.
   <Step title="Perda no teto de tentativas">
     `message.dropped reason=maxAttempts` é o estado final de tudo acima.
   </Step>
+  <Step title="Janela em trânsito contra capacidade da janela">
+    A partir da 0.18.4, o health mostra `window_in_flight` e `window_capacity` para cada fornecedor.
+    Com uma fila funda, em trânsito igual à capacidade significa que as respostas do fornecedor são o
+    limite; bem abaixo da capacidade significa que as lanes de envio são o limite. Veja
+    [Lanes de envio](/platform/connections/vendors#lanes-de-envio).
+  </Step>
 </Steps>
 
 ## Ressalvas

@@ -176,6 +176,28 @@ O que a verificação não consegue ver:
   fornecedor, e pode ser enviada lá de novo. Ela é cobrada uma vez.
 - **Registros de chamada ainda não gravados.** Um registro que ainda espera no log de gravação adiada
   local do gateway logo após um reinício não é visto, então uma mensagem enviada nos últimos instantes
-  antes de um reinício ainda pode ser enviada de novo. Ela é cobrada uma vez.
+  antes de um reinício ainda pode ser enviada de novo. Ela é cobrada uma vez. A partir da 0.18.4 o
+  fornecedor espera esses registros: veja abaixo.
+- **Depois que o gateway é morto** (não depois de uma parada normal), uma mensagem que o fornecedor
+  tinha pegado, mas cuja resposta o gateway ainda não tinha tratado, é enviada de novo: nada gravado diz
+  que ela foi enviada. Algumas mensagens de duas partes podem perder o registro de chamada da parte 1
+  do mesmo jeito. As duas coisas estão planejadas para a 0.18.5.
+
+**A partir da 0.18.4, depois que o gateway é morto, um fornecedor espera os registros de chamada da
+execução anterior.** Os registros que a execução morta ainda não tinha gravado estão no log local dela
+e são gravados na próxima inicialização. Até que sejam, um fornecedor retém as mensagens relidas que
+podem ter sido enviadas, em vez de julgá-las contra registros de chamada que ainda não estão lá. Ele
+verifica de novo a cada cinco segundos e espera no máximo dois minutos. O log diz quando ele começa e
+quando para de esperar:
+
+```text
+vendor.guard.backlog.wait: the call records the previous process left in the local log are not written yet, …
+vendor.guard.backlog.written after=Tms: the call records the previous process left are written; …
+vendor.guard.backlog.gaveup after=Tms: the call records the previous process left are still not written; …
+```
+
+`gaveup` é um aviso: depois de dois minutos o fornecedor segue com os registros de chamada como estão,
+então uma mensagem cujo registro ainda está no log local pode ser enviada de novo. Antes da 0.18.4 o
+fornecedor não esperava, e uma mensagem assim podia ser enviada uma segunda vez.
 
 O que fazer quando acontece: [Um fornecedor relê sua fila](/platform/troubleshooting/vendor-reads-its-queue-again).

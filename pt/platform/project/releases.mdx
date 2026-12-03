@@ -25,6 +25,7 @@ O par atual é <Versions />.
 
 | Gateway | Painel | Data | Sobre o que foi a release |
 | :--- | :--- | :--- | :--- |
+| **0.18.4** | 0.18.4.0 | 2026-12-03 | **Um registro de estado por mensagem (só registrando), lanes de envio que acompanham a velocidade de um fornecedor, um comando que diz o que falta no seu `fireflo.env`, e correções de dinheiro e de envios duplicados.** *O registro de estado:* o gateway agora mantém uma linha por mensagem na nova tabela `message_fate` — SENT quando um fornecedor a aceita, RETURNED com o motivo quando o dinheiro dela volta. Nesta release ele não decide nada: as verificações existentes continuam decidindo, o registro é comparado com elas, e cada discordância é contada (health `message_fate`, métrica `fireflo_message_fate_mismatch_total`). A 0.18.5 está planejada para deixar o registro decidir. Três configurações novas, todas opcionais: `smsg.message.fate.mode` (`shadow` por padrão, ou `off`), `smsg.message.fate.retention.days` (8) e `smsg.persist.linger.ms.fate` (20 ms). *Lanes de envio:* um fornecedor sem `threadCount` agora envia por uma lane para cada 40 msg/s do seu `tps` — no mínimo 4, no máximo 64, nunca mais que binds × janela — e acompanha mudanças sem reinício. Até a 0.18.3 ele tinha 4, o que segurava um fornecedor rápido bem abaixo do seu `tps`. Um `threadCount` que você definiu continua sendo usado. *`fireflo env check`* compara o seu `fireflo.env` com o que este build lê, e nunca imprime um valor. *Corrigido:* uma mensagem re-roteada para um segundo fornecedor é precificada uma vez nos registros de chamada; um envio recusado por um repasse incerto (SMPP `0x14`, REST `OUTCOME_UNKNOWN`) nunca é ao mesmo tempo reembolsado e entregue — ele é reembolsado cerca de um segundo depois quando é parado dentro do gateway, cerca de um minuto depois quando nunca chegou ao gateway (a 0.18.3 reembolsava na hora), e continua cobrado quando um fornecedor já o tinha; depois que o gateway é morto, um fornecedor espera os registros de chamada que a execução anterior deixou antes de julgar uma mensagem que relê; o registro de chamada precificado de um primeiro envio é gravado quando o fornecedor responde; um writer de banco de dados travado em um lote aparece no health depois de 10 segundos. O registro de estado e quatro das correções dizem respeito ao backbone Kafka. **Migração 1.136.0** (uma tabela nova, nada reescrito): atualize a partir da 0.18.3 com `--migrate`, o gateway primeiro, depois o painel de controle; o rollback é só o binário 0.18.3. Leia “Atualizando para 0.18.4” abaixo: lá está o que ainda é conhecido nesta release. |
 | **0.18.3** | 0.18.3.0 | 2026-12-03 | **Um fornecedor que relê sua fila Kafka não reembolsa, não expira nem reenvia mais as mensagens que já enviou.** Só o backbone Kafka é afetado. Quando a posição salva de um fornecedor no Kafka é perdida ou zerada, o fornecedor relê sua fila a partir de um ponto mais antigo. Até a 0.18.2, cada mensagem relida mais antiga que a expiração de fornecedor de 24 horas era encerrada como EXPIRED, reembolsada e recebia um recibo EXPIRED, embora tivesse sido enviada; cada mensagem mais recente era enviada uma segunda vez. Em um gateway de produção, em 2026-12-02, isso reembolsou 2.896.275 mensagens enviadas após um reinício do broker. *Uma mensagem relida é verificada primeiro.* O gateway consulta os registros de chamada sobre cada mensagem que pode ter sido enviada antes. Uma que este fornecedor já aceitou, que já terminou ou que já foi encerrada é descartada: não é enviada, não é reembolsada, sem recibo (`kafka.vendor.replay.dropped`). Quando o banco de dados não responde, essas mensagens ficam retidas e a pergunta é refeita a cada cinco segundos; nada é enviado sem verificação. A etapa de expiração faz a mesma pergunta antes de reembolsar. *Uma única mensagem inacabada não prende mais para sempre a posição de um fornecedor ocupado:* depois de `smsg.kafka.vendor.headofline.seconds` (nova, 300 por padrão, `0` = desligada) ela é registrada no log, recolocada no fim da fila do fornecedor e verificada antes de ser enviada. **Sem migração** (o schema continua em 1.135.0): atualize a partir da 0.18.2 sem `--migrate`, o gateway primeiro; o rollback é só o binário 0.18.2. O painel de controle muda só a sua versão. Não há nada a fazer; leia “Atualizando para 0.18.3” abaixo para as novas linhas de log. |
 | **0.18.2** | 0.18.2.0 | 2026-12-02 | **Um envio recusado nunca é enviado nem cobrado, e um envio que traz um `client_ref` nunca é enviado duas vezes.** Encontrado em um teste de carga cujo disco travou; só o backbone Kafka é afetado, porque a fila em memória nunca deixa um repasse sem resposta. *Um repasse que o broker não confirmou é cancelado.* Quando o broker não confirma um envio dentro do seu timeout de entrega de 10 segundos, o dinheiro e as unidades do envio voltam na hora, antes da resposta, em vez de depois de 26 horas, e a mensagem é descartada se o broker a gravar tarde. O SMPP responde `0x14` sem message id, como toda outra recusa; antes a resposta trazia o id e mantinha a cobrança, e a mensagem ainda podia ser enviada, então um cliente que repetia a recebia duas vezes e pagava duas vezes. REST (`503` `OUTCOME_UNKNOWN`) e gRPC (`UNKNOWN`) mantêm as suas respostas, e o `client_ref` é liberado, então um retry é uma mensagem nova. Registrado como `outcomeUnknown`. *Um envio cujo OK não pôde chegar ao cliente* — a sessão SMPP fechou antes da resposta — é cancelado do mesmo jeito e reembolsado (`answerUndelivered`); um que o gateway já tinha enviado continua cobrado. *Um envio com um `client_ref` falha fechado.* Quando o gateway não consegue checar a referência, ou um primeiro envio com ela ainda está em andamento depois de 6,5 segundos, ele é recusado com o `DB_UNAVAILABLE` passível de retry (REST `503` com `Retry-After: 5`; registrado `clientRefUnchecked` e `clientRefInFlight`) onde antes enviava uma segunda cópia; quando o primeiro envio termina, um retry recebe a resposta dele. Todo reembolso de um envio cancelado é feito uma única vez, entre reinícios e nós, e um que o banco de dados não pôde fazer na hora é acertado em cerca de 15 minutos. A página Refused do painel de controle nomeia os quatro motivos. **Migração 1.135.0** (uma coluna anulável e um índice nela, nada reescrito; nenhuma chave nova): atualize com `--migrate`, o gateway primeiro; o rollback é o binário 0.18.1, que funciona sobre a 1.135.0. **Enquanto o banco de dados do gateway está fora do ar, todo envio que traz um `client_ref` é recusado, de forma passível de retry: leia “Atualizando para 0.18.2”, abaixo.** |
 | **0.18.1** | 0.18.1.0 | 2026-12-01 | **Uma plataforma pode religar um login SMPP, um login desligado não continua mais conectado, e o cliente de um revendedor fica restrito aos seus próprios países.** *Religando um login:* o `enableLogin` da API da plataforma (capacidade `login_enable`) e o `POST /manage/accounts/{id}/logins/{systemId}/enable` assinado desfazem o desligamento de um login, com o mesmo system id e a mesma senha; o próximo bind é aceito na hora, sem reinício. *Desligar um login encerra as suas sessões ativas*, seja qual for a forma de desligá-lo — a API da plataforma, a API de revendedores, o switch de login do painel de controle ou um arquivamento —, no gateway que recebe a mudança na hora e em todos os outros nós na verificação de configuração seguinte (`credential.switched_off` no log). Antes, um cliente com bind continuava conectado até fazer unbind. Desligar uma conta inteira não muda. REST `DELETE /manage/accounts/{id}/logins/{systemId}` sem um `ref` responde `400` `REF_REQUIRED`. *As regras de tarifa próprias de uma conta de unidades agora a restringem.* Elas nunca a precificaram, e eram ignoradas; agora uma conta de unidades com qualquer regra de tarifa própria só pode enviar para onde uma delas casa com o produto e o destino, e todo o resto é recusado antes de qualquer cobrança ou de qualquer unidade ser tomada: SMPP `0x418`, REST `UNRATED`, registrado como unrated. A tarifa do revendedor continua definindo o preço. **Sem migração** (o schema continua 1.134.0, nenhuma chave nova): atualize sem `--migrate`, o gateway primeiro; o rollback é o binário 0.18.0. O painel de controle muda apenas de versão. **Cheque antes de atualizar: uma regra de tarifa colocada à mão numa conta de unidades passa a restringi-la.** |
@@ -128,6 +129,58 @@ billing, e cada release depois dela fechou algo que a anterior expôs — um def
 segmento, depois o matching de template do qual dependia, depois a gramática de placeholders, depois
 o trabalho de postpaid, depois três defeitos no caminho de crédito. Releases se agrupam quando uma
 costura está sendo trabalhada; é assim que se parece.
+
+## Atualizando para 0.18.4
+
+A 0.18.4 traz a **migração 1.136.0**. Ela adiciona uma tabela, `message_fate`, vazia, com uma partição
+por dia. Ela adiciona três linhas ao catálogo de configurações, e corrige a linha do catálogo da
+configuração de fornecedor `threadCount`. Nenhuma tabela existente é reescrita. A partir da 0.18.3,
+atualize com `fireflo-install update --migrate`, o gateway primeiro e depois o painel de controle. O
+painel de controle 0.18.4.0 espera o schema 1.136.0, e mostra `threadCount` como **Send lanes**. O
+rollback é só o binário 0.18.3: a 0.18.3 funciona sobre o schema 1.136.0 e nunca lê a tabela nova. A
+partir de uma release mais antiga, leia primeiro as seções abaixo para cada release que você pular.
+
+**Depois da atualização, rode `fireflo env check`.** Uma atualização nunca adiciona entradas novas ao
+seu `fireflo.env`. O comando diz quais entradas este build precisa ou recomenda e o seu arquivo não tem.
+Veja [Checando o arquivo de ambiente](/reference/cli/fireflo#checando-o-arquivo-de-ambiente).
+
+**O que esperar no log.** Uma linha `message.fate mode=shadow retentionDays=8 …` na inicialização, e
+uma linha `send.lanes` para cada fornecedor. Depois de uma inicialização que segue um kill, também
+`message.fate.replay.done records=N ms=T`, assim que os registros de estado que a execução anterior
+deixou forem gravados.
+
+**Não há nada a fazer.** As três configurações novas são opcionais; deixe-as como estão. Um fornecedor
+em que você definiu `threadCount` à mão mantém o seu número. Remova-o para deixar o gateway escolher:
+veja [Fornecedores](/platform/connections/vendors#lanes-de-envio).
+
+**Uma mudança para integradores.** Um envio recusado porque o repasse dele foi incerto — SMPP `0x14`
+(`ESME_RMSGQFUL`) sem message id, REST `503` `OUTCOME_UNKNOWN`, gRPC `UNKNOWN` — recebe a mesma
+resposta de antes. O que acontece com o dinheiro dele mudou:
+
+| Onde a mensagem estava | O que acontece |
+| :--- | :--- |
+| Já num fornecedor | Ela é entregue, e continua cobrada |
+| Ainda dentro do gateway | Ela é parada antes de ser enviada, e reembolsada em cerca de um segundo |
+| Ela nunca chegou ao gateway | Ela é reembolsada cerca de um minuto depois da recusa. A 0.18.3 a reembolsava na hora |
+
+O reembolso imediato da 0.18.3 é o que permitia que uma mensagem reembolsada fosse entregue. Um cliente
+ainda deve repetir, com o mesmo `client_ref`. Um retry enviado na hora com saldo quase zerado pode ser
+recusado por falta de crédito até o reembolso chegar, por até cerca de um minuto.
+
+**Observe um número por uma semana.** O `message_fate.mismatches_1h` do health conta as vezes, na
+última hora, em que o registro de estado e as verificações existentes discordaram. Ele deve ficar em 0.
+A 0.18.5 está planejada para deixar o registro decidir, então se ele não ficar em 0 no seu gateway,
+continue rodando e avise **support@fireflo.au**. Veja
+[O registro de estado de cada mensagem](/platform/operations/message-state-record).
+
+Conhecido nesta release:
+
+- **Depois que o gateway é morto** (não depois de uma parada normal), uma mensagem que o fornecedor
+  tinha pegado, mas cuja resposta o gateway ainda não tinha tratado, é enviada de novo. Numa máquina de
+  teste isso foi até 49 mensagens por kill, a 500 mensagens por segundo. Planejado para a 0.18.5.
+- **Algumas mensagens de duas partes podem perder o registro de chamada da parte 1** do mesmo jeito.
+  Planejado para a 0.18.5.
+- **O registro de estado não muda nenhuma decisão** nesta release.
 
 ## Atualizando para 0.18.3
 

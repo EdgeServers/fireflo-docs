@@ -90,7 +90,7 @@ contado.
 | 412 | `Got unparseable json data: <body>` | Corpo vazio, não JSON, ou array nu em vez de objeto. |
 | 500 | `Cannot send message` | Aceito e não foi possível enfileirar. **Qualquer cobrança é revertida.** |
 | 503 | código `DB_UNAVAILABLE` | O banco de dados do gateway não está dando conta, ou (a partir da 0.18.2) o envio traz um `client_ref` que não pôde ser checado ou cujo primeiro envio ainda está em andamento. Traz `Retry-After: 5`. Nada foi cobrado. Repita com o mesmo `client_ref`. |
-| 503 | código `OUTCOME_UNKNOWN`, com `data.messageId` | O repasse da mensagem não foi confirmado a tempo; traz `Retry-After: 5`. A partir da 0.18.2 ela é recusada, reembolsada e nunca enviada, e o `client_ref` dela é liberado: repita. Antes da 0.18.2 ela ainda podia ser enviada, e só um retry com o mesmo `client_ref` era seguro. |
+| 503 | código `OUTCOME_UNKNOWN`, com `data.messageId` | O repasse da mensagem não foi confirmado a tempo; traz `Retry-After: 5`. A partir da 0.18.2 ela é recusada e o `client_ref` dela é liberado: repita. A partir da 0.18.4 a cobrança dela volta em cerca de um segundo a um minuto, a não ser que um fornecedor já a tivesse; nesse caso ela é entregue e continua cobrada. Antes da 0.18.2 ela ainda podia ser enviada, e só um retry com o mesmo `client_ref` era seguro. |
 
 Os erros compartilhados — `401`, `403 Authentication failure`, `415`, `429` — estão em
 [Erros da API](/reference/api/errors).

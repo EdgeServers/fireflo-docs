@@ -116,6 +116,19 @@ Em um **listener** geralmente significa que nenhum cliente está conectado agora
 vez de quebrado. Por isso um listener com ninguém conectado não é pintado de vermelho da forma como
 um fornecedor sem sessão é.
 
+## Campos adicionados na 0.18.4
+
+| Campo | Significado |
+| :--- | :--- |
+| `message_fate` | O registro de estado de cada mensagem: `mode`, `mismatches_1h`, `unsettled_returned` e `replaying`. `mismatches_1h` deve ficar em 0. Veja [O registro de estado de cada mensagem](/platform/operations/message-state-record#health) |
+| `send_lanes`, `send_lanes_source` (cada fornecedor em `workers`) | Quantas lanes de envio o fornecedor roda agora, e se o gateway escolheu o número (`derived`) ou se é o `threadCount` do fornecedor (`set`) |
+| `window_in_flight`, `window_capacity` (cada fornecedor em `workers`) | Mensagens enviadas nos binds de envio do fornecedor e ainda sem resposta, e as vagas que as janelas deles têm. Em trânsito igual à capacidade com uma fila funda significa que as respostas do fornecedor são o limite. Veja [Lanes de envio](/platform/connections/vendors#lanes-de-envio) |
+
+**Um writer de banco de dados travado aparece mais cedo.** `persist_streams` lista cada lane que grava
+no banco de dados, com `stalled_seconds` (0 enquanto ela grava). A partir da 0.18.4 uma lane cujo
+writer ficou parado em um lote por 10 segundos aparece ali na hora, em vez de só depois do período do
+watchdog de travamento (`smsg.persist.stall.seconds`, 60 por padrão).
+
 ## No painel de controle
 
 A **pílula de saúde** no cabeçalho de toda página do painel lê este endpoint: um ponto, uma palavra

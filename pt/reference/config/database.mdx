@@ -73,6 +73,19 @@ com menos condições. Descartar uma condição faria a regra casar com *mais* t
 seria silenciosa e rotearia ou taxaria as coisas erradas.
 </Warning>
 
+## O registro de estado das mensagens
+
+A partir da 0.18.4. Três configurações para a tabela `message_fate`, uma linha por mensagem que diz se
+um fornecedor a pegou ou se o dinheiro dela voltou. Na 0.18.4 o registro só registra; ele não decide
+nada. As três são lidas na inicialização: reinicie para mudá-las. O que o registro é e o que observar:
+[O registro de estado de cada mensagem](/platform/operations/message-state-record).
+
+| Propriedade | Escopo | Padrão | Descrição |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | global | `shadow` | `shadow`: grava o registro e o compara com as verificações existentes, sem decidir nada. `off`: não grava nem lê nada, exatamente como a 0.18.3. Qualquer outro valor é lido como `off`. |
+| `smsg.message.fate.retention.days` | global | `8` | Dias de registros mantidos, uma partição por dia. Abaixo de `3` é lido como `3`. Mantenha pelo menos tão longo quanto `smsg.kafka.retention.hours` no backbone Kafka. |
+| `smsg.persist.linger.ms.fate` | global | `20` | Milissegundos que o writer de registros SENT espera para encher um lote. Um lote cheio nunca espera. |
+
 ## O que muda quando você está em modo `db`
 
 - Uma mudança leva até um intervalo de poll, contra por volta de 200 ms para uma edição de arquivo.

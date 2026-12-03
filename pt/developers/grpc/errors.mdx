@@ -28,7 +28,7 @@ Num [`SendStream`](/developers/grpc/sending#sendstream-many-messages-on-one-stre
 | `code` | O código de erro, como na tabela abaixo. |
 | `message` | A mensagem de erro do REST, palavra por palavra. É também a mensagem do status gRPC. |
 | `retry_after_seconds` | Quando um retry ajuda: quanto esperar, como o `Retry-After` do REST. |
-| `message_id` | Só em `OUTCOME_UNKNOWN`: o id que a mensagem recusada teria. A partir da 0.18.2 ela nunca é enviada. |
+| `message_id` | Só em `OUTCOME_UNKNOWN`: o id que a mensagem recusada teria. A partir da 0.18.2 ela não é enviada daí em diante. |
 | `field` | Só em `INVALID_ARGUMENT`: o campo da requisição com problema, com o nome do proto. |
 
 **Decida pelo `code`, não pela `message`.** A mensagem é para uma pessoa lendo um log e pode ter
@@ -60,7 +60,7 @@ mesmo atraso, para as bibliotecas cliente que o respeitam.
 | A operadora do destino está congestionada / não conectada | 503 | `UNAVAILABLE` | `VENDOR_BACKLOG` / `VENDOR_UNAVAILABLE` | 30 s | Repita após o atraso. |
 | O banco do gateway não está dando conta | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Repita após o atraso. |
 | O seu `client_ref` não pôde ser checado, ou um primeiro envio com ele ainda está em andamento depois de 6,5 s (a partir da 0.18.2) | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Repita após o atraso **com o mesmo `client_ref`**. Nada foi cobrado. Quando o primeiro envio termina, o retry recebe a resposta dele. |
-| **A passagem adiante não respondeu** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, com `message_id` | 5 s, sem `RetryInfo` | A partir da 0.18.2, recusada, reembolsada e nunca enviada: repita. Antes da 0.18.2, repita só com o mesmo `client_ref`. Veja abaixo. |
+| **A passagem adiante não respondeu** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, com `message_id` | 5 s, sem `RetryInfo` | A partir da 0.18.2, recusada e não enviada daí em diante: repita. A partir da 0.18.4, reembolsada em cerca de um segundo a um minuto, a não ser que um fornecedor já a tivesse. Antes da 0.18.2, repita só com o mesmo `client_ref`. Veja abaixo. |
 | Aceita e não foi possível enfileirar | 500 | `INTERNAL` | `CANNOT_SEND` | — | Qualquer cobrança é revertida. Repita com o mesmo `client_ref`. |
 | Uma mensagem acima do limite de tamanho | — | `RESOURCE_EXHAUSTED` | nenhum — gerado pelo transporte | — | Envie menor. |
 | Chamadas demais abertas: streams de recibos, pulls ou streams de envio em uma sessão, chamadas em uma conexão, ou chamadas longas a partir de um endereço (desde 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Feche as chamadas que não usa mais, ou compartilhe um único stream. Os padrões são 4 `Subscribe`, 8 `Pull` e 16 `SendStream` por sessão. |
@@ -78,10 +78,21 @@ dar certo do jeito que está.
 
 O gateway não conseguiu confirmar a tempo o repasse da mensagem.
 
-**A partir da 0.18.2 a mensagem é recusada.** A cobrança dela é devolvida na hora, ela nunca é enviada
-— mesmo que chegue à fila do gateway mais tarde — e o `client_ref` dela é liberado. Um retry, com ou
-sem o mesmo `client_ref`, é uma mensagem nova, e é seguro. O `message_id` no detalhe identifica a
-mensagem recusada.
+**A partir da 0.18.2 a mensagem é recusada.** Ela não é enviada daí em diante — mesmo que chegue à
+fila do gateway mais tarde — e o `client_ref` dela é liberado. Um retry, com ou sem o mesmo
+`client_ref`, é uma mensagem nova, e é seguro. O `message_id` no detalhe identifica a mensagem recusada.
+
+**A partir da 0.18.4 a cobrança dela volta assim que o gateway sabe que ela não foi enviada**, enquanto
+a 0.18.2 e a 0.18.3 a devolviam na hora:
+
+| Onde a mensagem estava | O que acontece |
+| :--- | :--- |
+| Já num fornecedor | Ela é entregue, e continua cobrada. Um retry é uma segunda mensagem |
+| Ainda dentro do gateway | Ela é parada antes de ser enviada, e reembolsada em cerca de um segundo |
+| Ela nunca chegou ao gateway | Ela é reembolsada cerca de um minuto depois da recusa |
+
+Repita com o mesmo `client_ref`. Um retry com saldo quase zerado pode ser recusado por falta de crédito
+até o reembolso chegar.
 
 <Warning>
 **Antes da 0.18.2 a mensagem ainda podia estar a caminho, e continuava cobrada.** É por isso que o

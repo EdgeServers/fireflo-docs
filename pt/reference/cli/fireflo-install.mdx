@@ -35,6 +35,13 @@ antes de a etapa da unidade recusar pela colisão de nome. Remova a instalação
 </Warning>
 
 <Note>
+**`update` nunca adiciona nada ao `fireflo.env`.** A partir da 0.18.4 ele termina com uma linha quando a
+nova release lê entradas que o seu arquivo não tem, nomeando o comando que as lista: rode
+[`fireflo env check`](/reference/cli/fireflo#checando-o-arquivo-de-ambiente) quando a atualização
+terminar.
+</Note>
+
+<Note>
 **Não existe um verbo `uninstall`.** A remoção é manual, e um tenant é mais unidades do que parece:
 o gateway escreve `fireflo-<name>.service` mais um par `-logclean.timer` e `-logclean.service`.
 </Note>

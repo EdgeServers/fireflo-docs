@@ -130,7 +130,9 @@ primeiro envio ainda está em andamento depois de 6,5 segundos, é recusado com 
 `DB_UNAVAILABLE`, com um atraso de retry de 5 segundos; repita-o com o mesmo `client_ref`.
 
 `UNKNOWN` com `OUTCOME_UNKNOWN` também libera a referência: a partir da 0.18.2 essa mensagem foi
-recusada, reembolsada e não será enviada, então um retry é uma mensagem nova. Em gateways mais antigos
+recusada e não é enviada daí em diante, então um retry é uma mensagem nova. A partir da 0.18.4 a
+cobrança dela volta em cerca de um segundo a um minuto, a não ser que um fornecedor já a tivesse; nesse
+caso ela é entregue e continua cobrada. Em gateways mais antigos
 ela ainda podia estar a caminho, e só um retry com o mesmo `client_ref` era seguro. Veja
 [Erros e códigos de status](/developers/grpc/errors#outcome_unknown-recusada-e-segura-para-repetir).
 
