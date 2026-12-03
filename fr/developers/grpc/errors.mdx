@@ -28,7 +28,7 @@ Sur un [`SendStream`](/developers/grpc/sending#sendstream-many-messages-on-one-s
 | `code` | Le code d'erreur, comme dans le tableau ci-dessous. |
 | `message` | Le message d'erreur REST, mot pour mot. C'est aussi le message de statut gRPC. |
 | `retry_after_seconds` | Quand un retry aide : combien de temps attendre, comme le `Retry-After` de REST. |
-| `message_id` | `OUTCOME_UNKNOWN` uniquement : l'identifiant qu'aurait eu le message refusé. À partir de 0.18.2, il n'est jamais envoyé. |
+| `message_id` | `OUTCOME_UNKNOWN` uniquement : l'identifiant qu'aurait eu le message refusé. À partir de 0.18.2, il n'est plus envoyé à partir de ce moment. |
 | `field` | `INVALID_ARGUMENT` uniquement : le champ de la requête en cause, tel que nommé dans le proto. |
 
 **Branchez sur `code`, pas sur `message`.** Le message est destiné à une personne qui lit un log et
@@ -60,7 +60,7 @@ même délai, pour les bibliothèques clientes qui le respectent.
 | L'opérateur de la destination est engorgé / non connecté | 503 | `UNAVAILABLE` | `VENDOR_BACKLOG` / `VENDOR_UNAVAILABLE` | 30 s | Réessayez après le délai. |
 | La base de données de la passerelle ne suit pas | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Réessayez après le délai. |
 | Votre `client_ref` n'a pas pu être vérifié, ou un premier envoi avec lui est encore en cours après 6,5 s (à partir de 0.18.2) | 503 | `UNAVAILABLE` | `DB_UNAVAILABLE` | 5 s | Réessayez après le délai **avec le même `client_ref`**. Rien n'a été débité. Une fois le premier envoi terminé, le nouvel essai reçoit sa réponse. |
-| **La transmission n'a pas répondu** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, avec `message_id` | 5 s, pas de `RetryInfo` | À partir de 0.18.2, refusé, remboursé et jamais envoyé : réessayez. Avant 0.18.2, ne réessayez qu'avec le même `client_ref`. Voir ci-dessous. |
+| **La transmission n'a pas répondu** | 503 | **`UNKNOWN`** | `OUTCOME_UNKNOWN`, avec `message_id` | 5 s, pas de `RetryInfo` | À partir de 0.18.2, refusé et plus envoyé à partir de ce moment : réessayez. À partir de 0.18.4, remboursé en une seconde à une minute environ, sauf si un fournisseur l'avait déjà. Avant 0.18.2, ne réessayez qu'avec le même `client_ref`. Voir ci-dessous. |
 | Accepté et n'a pas pu être mis en file | 500 | `INTERNAL` | `CANNOT_SEND` | — | Tout débit est inversé. Réessayez avec le même `client_ref`. |
 | Un message au-delà de la limite de taille | — | `RESOURCE_EXHAUSTED` | aucun — levé par le transport | — | Envoyez-le plus petit. |
 | Trop d'appels ouverts : flux de reçus, pulls ou flux d'envoi sur une session, appels sur une connexion, ou appels longs depuis une adresse (depuis 0.17.3) | 429 | `RESOURCE_EXHAUSTED` | `TOO_MANY_CALLS` | 1 s | Fermez les appels dont vous n'avez plus besoin, ou partagez un seul flux. Les défauts sont 4 `Subscribe`, 8 `Pull` et 16 `SendStream` par session. |
@@ -78,10 +78,22 @@ jamais telle quelle.
 
 La passerelle n'a pas pu confirmer à temps la transmission du message.
 
-**À partir de 0.18.2, le message est refusé.** Son débit est rendu aussitôt, il n'est jamais envoyé —
-même s'il atteint plus tard la file de la passerelle — et son `client_ref` est libéré. Un nouvel essai,
-avec ou sans le même `client_ref`, est un nouveau message, et il est sans risque. Le `message_id` du
-détail désigne le message refusé.
+**À partir de 0.18.2, le message est refusé.** Il n'est plus envoyé à partir de ce moment — même s'il
+atteint plus tard la file de la passerelle — et son `client_ref` est libéré. Un nouvel essai, avec ou
+sans le même `client_ref`, est un nouveau message, et il est sans risque. Le `message_id` du détail
+désigne le message refusé.
+
+**À partir de 0.18.4, son débit est rendu dès que la passerelle sait qu'il n'a pas été envoyé**, alors
+que 0.18.2 et 0.18.3 le rendaient aussitôt :
+
+| Où était le message | Ce qui se passe |
+| :--- | :--- |
+| Déjà chez un fournisseur | Il est livré, et reste débité. Un nouvel essai est un second message |
+| Encore dans la passerelle | Il est arrêté avant d'être envoyé, et remboursé en une seconde environ |
+| Il n'est jamais arrivé dans la passerelle | Il est remboursé environ une minute après le refus |
+
+Réessayez avec le même `client_ref`. Un nouvel essai sur un solde presque vide peut être refusé faute
+de crédit jusqu'à l'arrivée du remboursement.
 
 <Warning>
 **Avant 0.18.2, le message pouvait encore être en route, et restait débité.** C'est pourquoi le code est

@@ -159,7 +159,8 @@ Une ligne par refus, avec `reason` et — depuis V1.27.0 — le code de statut d
 fournisseur était celui qui refusait.
 
 **Une ligne refusée ne porte pas d'argent.** `price`, `cost` et `margin` sont `NULL` car le crédit a
-été retourné au moment du refus, ce qui permet aux requêtes de revenu de sommer ces colonnes sans
+été retourné lors du refus (pour un envoi refusé parce que sa transmission était incertaine, à partir
+de 0.18.4 jusqu'à environ une minute plus tard), ce qui permet aux requêtes de revenu de sommer ces colonnes sans
 filtre de résultat.
 
 ## `usage_daily`
@@ -175,6 +176,30 @@ recalculées en relançant le rollup, ce qui la rend idempotente.
 La purge **refuse de supprimer tout jour sans ligne `usage_daily`**, et refuse tout le run plutôt que
 de sauter. Supprimer un jour non résumé détruit l'enregistrement de consommation de façon permanente.
 </Warning>
+
+## `message_fate`
+
+À partir de 0.18.4 (schéma 1.136.0). Une ligne par message : **SENT** dès qu'un fournisseur en accepte
+une partie, **RETURNED** dès que son argent et ses unités sont rendus après qu'il a été transmis.
+L'absence de ligne signifie que le message est encore en route. En 0.18.4, la ligne est écrite et
+comparée avec les vérifications existantes, et ne décide rien. Voir
+[L'enregistrement d'état de chaque message](/platform/operations/message-state-record).
+
+| Colonne | Contient |
+| :--- | :--- |
+| `serial` | L'identifiant du message. Une partie d'un message long partage la ligne de son message |
+| `created_day` | Le jour UTC contenu dans l'identifiant du message. Avec `serial`, c'est la clé ; la table a une partition par jour |
+| `account_id` | Le compte débité |
+| `state` | `SENT` ou `RETURNED` |
+| `reason` | RETURNED uniquement : pourquoi l'argent a été rendu, par exemple `expired_queue`, `vendor_refused`, `no_route` ou `outcome_unknown` |
+| `vendor` | SENT uniquement : le premier fournisseur qui a accepté une partie |
+| `parts`, `parts_sent` | Combien de parties a le message, et lesquelles un fournisseur a acceptées |
+| `amount`, `unit_parts` | RETURNED uniquement : l'argent et les unités rendus |
+| `settled` | RETURNED uniquement : si le remboursement a été émis |
+| `conflict` | `sent_after_return` quand un fournisseur a accepté le message après que son argent a été rendu |
+| `decided_at`, `decided_by` | Quand l'état a été décidé, et par quel nœud de la passerelle |
+
+Les jours plus anciens que `smsg.message.fate.retention.days` (8 par défaut) sont supprimés.
 
 ## Voir aussi
 

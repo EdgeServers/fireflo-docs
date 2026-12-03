@@ -23,6 +23,7 @@ La paire actuelle est <Versions />.
 
 | Gateway | Control panel | Date | De quoi parlait la release |
 | :--- | :--- | :--- | :--- |
+| **0.18.4** | 0.18.4.0 | 2026-12-03 | **Un enregistrement d'état par message (enregistrement seul), des voies d'envoi qui suivent la vitesse d'un fournisseur, une commande qui dit ce qui manque à votre `fireflo.env`, et des corrections sur l'argent et les envois en double.** *L'enregistrement d'état :* la passerelle garde désormais une ligne par message dans la nouvelle table `message_fate` — SENT quand un fournisseur l'accepte, RETURNED avec la raison quand son argent est rendu. Dans cette release, il ne décide rien : les vérifications existantes décident toujours, l'enregistrement est comparé avec elles, et chaque désaccord est compté (santé `message_fate`, métrique `fireflo_message_fate_mismatch_total`). 0.18.5 doit laisser l'enregistrement décider. Trois nouveaux réglages, tous facultatifs : `smsg.message.fate.mode` (`shadow` par défaut, ou `off`), `smsg.message.fate.retention.days` (8) et `smsg.persist.linger.ms.fate` (20 ms). *Voies d'envoi :* un fournisseur sans `threadCount` envoie désormais par une voie pour chaque tranche de 40 msg/s de son `tps` — au moins 4, au plus 64, jamais plus que binds × fenêtre — et suit les changements sans redémarrage. Jusqu'à 0.18.3, il en avait 4, ce qui retenait un fournisseur rapide bien en dessous de son `tps`. Un `threadCount` que vous avez réglé est toujours utilisé. *`fireflo env check`* compare votre `fireflo.env` avec ce que lit ce build, et n'affiche jamais une valeur. *Corrigé :* un message re-routé vers un second fournisseur n'est tarifé qu'une fois dans les enregistrements d'appels ; un envoi refusé pour une transmission incertaine (SMPP `0x14`, REST `OUTCOME_UNKNOWN`) n'est jamais à la fois remboursé et livré — il est remboursé environ une seconde plus tard quand il est arrêté dans la passerelle, environ une minute plus tard quand il n'y est jamais arrivé (0.18.3 remboursait aussitôt), et reste débité quand un fournisseur l'avait déjà ; après que la passerelle a été tuée, un fournisseur attend les enregistrements d'appels laissés par la dernière exécution avant de juger un message qu'il relit ; l'enregistrement d'appel tarifé d'un premier envoi est écrit quand le fournisseur répond ; un writer de base de données bloqué sur un lot apparaît dans la santé après 10 secondes. L'enregistrement d'état et quatre des corrections concernent le backbone Kafka. **Migration 1.136.0** (une nouvelle table, rien de réécrit) : mettez à jour depuis 0.18.3 avec `--migrate`, la passerelle d'abord, puis le panneau de contrôle ; le retour arrière est le seul binaire 0.18.3. Lisez « Mettre à niveau vers 0.18.4 » plus bas : cette section liste ce qui reste connu dans cette release. |
 | **0.18.3** | 0.18.3.0 | 2026-12-03 | **Un fournisseur qui relit sa file Kafka ne rembourse plus, n'expire plus et ne renvoie plus les messages qu'il a déjà envoyés.** Seul le backbone Kafka est concerné. Quand la position enregistrée d'un fournisseur dans Kafka est perdue ou remise à zéro, le fournisseur relit sa file à partir d'un point plus ancien. Jusqu'à 0.18.2, chaque message relu plus ancien que l'expiration fournisseur de 24 heures était clos comme EXPIRED, remboursé et doté d'un accusé EXPIRED, alors qu'il avait été envoyé ; chaque message plus récent était envoyé une seconde fois. Sur une passerelle de production, le 2026-12-02, cela a remboursé 2 896 275 messages envoyés après un redémarrage du broker. *Un message relu est d'abord vérifié.* La passerelle interroge les enregistrements d'appels sur chaque message qui a pu être envoyé auparavant. Celui que ce fournisseur a déjà accepté, qui est déjà terminé ou qui a déjà été clos est écarté : ni envoyé, ni remboursé, aucun accusé (`kafka.vendor.replay.dropped`). Quand la base de données ne répond pas, ces messages sont retenus et la question est reposée toutes les cinq secondes ; rien n'est envoyé sans vérification. L'étape d'expiration pose la même question avant de rembourser. *Un seul message inachevé ne retient plus pour de bon la position d'un fournisseur occupé :* après `smsg.kafka.vendor.headofline.seconds` (nouvelle, 300 par défaut, `0` = désactivée), il est journalisé, remis en fin de file du fournisseur et vérifié avant d'être envoyé. **Aucune migration** (le schéma reste 1.135.0) : mettez à jour depuis 0.18.2 sans `--migrate`, la passerelle d'abord ; le retour arrière est le seul binaire 0.18.2. Le panneau de contrôle ne change que sa version. Rien à faire ; lisez « Mettre à niveau vers 0.18.3 » plus bas pour les nouvelles lignes de log. |
 | **0.18.2** | 0.18.2.0 | 2026-12-02 | **Un envoi refusé n'est jamais envoyé ni facturé, et un envoi portant un `client_ref` n'est jamais envoyé deux fois.** Trouvé lors d'un test de charge dont le disque s'est bloqué ; seul le backbone Kafka est concerné, car la file en mémoire ne laisse jamais une transmission sans réponse. *Une transmission que le broker n'a pas confirmée est annulée.* Quand le broker ne confirme pas un envoi dans son délai de livraison de 10 secondes, l'argent et les unités de l'envoi reviennent aussitôt, avant la réponse, au lieu d'après 26 heures, et le message est abandonné si le broker l'écrit en retard. SMPP répond `0x14` sans identifiant de message, comme pour tout autre refus ; la réponse portait l'identifiant et conservait le débit, et le message pouvait encore être envoyé, si bien qu'un client qui réessayait le recevait deux fois et payait deux fois. REST (`503` `OUTCOME_UNKNOWN`) et gRPC (`UNKNOWN`) gardent leurs réponses, et le `client_ref` est libéré, donc un nouvel essai est un nouveau message. Enregistré comme `outcomeUnknown`. *Un envoi dont l'OK n'a pas pu atteindre le client* — la session SMPP s'est fermée avant la réponse — est annulé de la même façon et remboursé (`answerUndelivered`) ; un envoi que la passerelle avait déjà envoyé reste débité. *Un envoi avec un `client_ref` échoue en position fermée.* Quand la passerelle ne peut pas vérifier la référence, ou qu'un premier envoi sous cette référence est encore en cours après 6,5 secondes, il est refusé avec le `DB_UNAVAILABLE` réessayable (REST `503` avec `Retry-After: 5` ; enregistré `clientRefUnchecked` et `clientRefInFlight`) là où il envoyait une seconde copie ; une fois le premier envoi terminé, un nouvel essai reçoit sa réponse. Chaque remboursement d'un envoi annulé n'est pris qu'une fois, à travers les redémarrages et les nœuds, et un remboursement que la base de données n'a pas pu prendre aussitôt est réglé en 15 minutes environ. La page Refused du panneau de contrôle nomme les quatre raisons. **Migration 1.135.0** (une colonne nullable et un index dessus, rien de réécrit ; aucune nouvelle clé) : mettez à jour avec `--migrate`, la passerelle d'abord ; le retour arrière est le binaire 0.18.1, qui fonctionne sur 1.135.0. **Tant que la base de données de la passerelle est hors service, tout envoi portant un `client_ref` est refusé, de façon réessayable : lisez « Mettre à niveau vers 0.18.2 », plus bas.** |
 | **0.18.1** | 0.18.1.0 | 2026-12-01 | **Une plateforme peut réactiver un login SMPP, un login désactivé ne reste plus connecté, et le client d'un revendeur est tenu à ses propres pays.** *Réactiver un login :* `enableLogin` de l'API de plateforme (capacité `login_enable`) et le `POST /manage/accounts/{id}/logins/{systemId}/enable` signé annulent la désactivation d'un login, avec le même system id et le même mot de passe ; le bind suivant est accepté aussitôt, sans redémarrage. *Désactiver un login met fin à ses sessions en cours*, quelle que soit la façon dont il est désactivé — l'API de plateforme, l'API revendeur, l'interrupteur de login du panneau de contrôle ou un archivage — sur la passerelle qui reçoit le changement, aussitôt, et sur chaque autre nœud à sa vérification de configuration suivante (`credential.switched_off` dans le journal). Avant, un client bindé restait connecté jusqu'à ce qu'il fasse un unbind. Désactiver un compte entier ne change pas. REST `DELETE /manage/accounts/{id}/logins/{systemId}` sans `ref` répond `400` `REF_REQUIRED`. *Les règles de tarif propres à un compte à unités le restreignent désormais.* Elles ne l'ont jamais tarifé, et étaient ignorées ; désormais, un compte à unités ayant au moins une règle de tarif propre ne peut envoyer que là où l'une d'elles correspond au produit et à la destination, et tout le reste est refusé avant tout débit et avant qu'aucune unité soit prise : SMPP `0x418`, REST `UNRATED`, enregistré comme non tarifé. Le tarif du revendeur fixe toujours le prix. **Aucune migration** (le schéma reste 1.134.0, aucune nouvelle clé) : mettez à jour sans `--migrate`, la passerelle d'abord ; le retour arrière est le binaire 0.18.0. Le panneau de contrôle ne change que de version. **À vérifier avant la mise à jour : une règle de tarif placée à la main sur un compte à unités commence à le restreindre.** |
@@ -114,6 +115,63 @@ Deux choses que la table ne vous dira pas seule.
 **La colonne control panel montre la révision la plus récente pour cette release gateway.** Le quatrième numéro est une révision panel-only et bouge seul. 0.7.3 en a eu trois. Toute version panel dont les trois premiers numéros correspondent au gateway est une paire valide ; le panel vérifie cela à l'exécution et le dit quand ce n'est pas le cas.
 
 **Cinq releases gateway en deux jours n'est pas une erreur.** 0.7.0 a ouvert un morceau de travail de facturation, et chaque release après a fermé quelque chose que la précédente exposait. Un défaut de facturation par segment, puis la correspondance de templates dont il dépendait, puis la grammaire des espaces réservés, puis le travail postpayé, puis trois défauts sur le chemin du crédit. Les releases se groupent quand une couture est travaillée ; c'est à quoi ça ressemble.
+
+## Mettre à niveau vers 0.18.4
+
+0.18.4 apporte la **migration 1.136.0**. Elle ajoute une table, `message_fate`, vide, avec une partition
+par jour. Elle ajoute trois lignes au catalogue des réglages, et corrige la ligne du catalogue du réglage
+fournisseur `threadCount`. Aucune table existante n'est réécrite. Depuis 0.18.3, mettez à jour avec
+`fireflo-install update --migrate`, la passerelle d'abord, puis le panneau de contrôle. Le panneau de
+contrôle 0.18.4.0 attend le schéma 1.136.0, et affiche `threadCount` sous le nom **Send lanes**. Le
+retour arrière est le seul binaire 0.18.3 : 0.18.3 fonctionne sur le schéma 1.136.0 et ne lit jamais la
+nouvelle table. Depuis une release plus ancienne, lisez d'abord les sections ci-dessous pour chaque
+release que vous sautez.
+
+**Après la mise à jour, lancez `fireflo env check`.** Une mise à jour n'ajoute jamais de nouvelles
+entrées à votre `fireflo.env`. La commande vous dit quelles entrées ce build demande ou recommande et
+que votre fichier n'a pas. Voir
+[Vérifier le fichier d'environnement](/reference/cli/fireflo#vérifier-le-fichier-denvironnement).
+
+**Ce qui apparaît dans le log.** Une ligne `message.fate mode=shadow retentionDays=8 …` au démarrage, et
+une ligne `send.lanes` pour chaque fournisseur. Après un démarrage qui suit un kill, aussi
+`message.fate.replay.done records=N ms=T` une fois écrits les enregistrements d'état laissés par la
+dernière exécution.
+
+**Il n'y a rien à faire.** Les trois nouveaux réglages sont facultatifs ; laissez-les tels quels. Un
+fournisseur sur lequel vous avez un jour réglé `threadCount` à la main garde votre nombre. Retirez-le
+pour laisser la passerelle choisir : voir
+[Fournisseurs](/platform/connections/vendors#voies-denvoi).
+
+**Un changement pour les intégrateurs.** Un envoi refusé parce que sa transmission était incertaine —
+SMPP `0x14` (`ESME_RMSGQFUL`) sans identifiant de message, REST `503` `OUTCOME_UNKNOWN`, gRPC
+`UNKNOWN` — reçoit la même réponse qu'avant. Ce qui arrive à son argent a changé :
+
+| Où était le message | Ce qui se passe |
+| :--- | :--- |
+| Déjà chez un fournisseur | Il est livré, et reste débité |
+| Encore dans la passerelle | Il est arrêté avant d'être envoyé, et remboursé en une seconde environ |
+| Il n'est jamais arrivé dans la passerelle | Il est remboursé environ une minute après le refus. 0.18.3 le remboursait aussitôt |
+
+C'est le remboursement immédiat de 0.18.3 qui permettait qu'un message remboursé soit livré. Un client
+doit toujours réessayer, avec le même `client_ref`. Un nouvel essai envoyé aussitôt sur un solde presque
+vide peut être refusé faute de crédit jusqu'à l'arrivée du remboursement, pendant environ une minute au
+plus.
+
+**Surveillez un nombre pendant une semaine.** `message_fate.mismatches_1h` dans la santé compte les fois,
+dans la dernière heure, où l'enregistrement d'état et les vérifications existantes n'étaient pas
+d'accord. Il doit rester à 0. 0.18.5 doit laisser l'enregistrement décider ; s'il ne reste pas à 0 sur
+votre passerelle, continuez à la faire tourner et prévenez **support@fireflo.au**. Voir
+[L'enregistrement d'état de chaque message](/platform/operations/message-state-record).
+
+Connu dans cette release :
+
+- **Après que la passerelle a été tuée** (pas après un arrêt normal), un message que le fournisseur
+  avait pris, mais dont la passerelle n'avait pas encore traité la réponse, est renvoyé. Sur une
+  machine de test, cela allait jusqu'à 49 messages par kill à 500 messages par seconde. Prévu pour
+  0.18.5.
+- **Quelques messages en deux parties peuvent perdre l'enregistrement d'appel de la partie 1** de la
+  même façon. Prévu pour 0.18.5.
+- **L'enregistrement d'état ne change aucune décision** dans cette release.
 
 ## Mettre à niveau vers 0.18.3
 

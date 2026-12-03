@@ -131,7 +131,9 @@ de 0.18.2, une référence ne produit jamais de seconde copie : un envoi dont la
 même `client_ref`.
 
 `UNKNOWN` avec `OUTCOME_UNKNOWN` libère aussi la référence : à partir de 0.18.2, ce message a été
-refusé, remboursé et ne sera pas envoyé, donc un nouvel essai est un nouveau message. Sur les
+refusé et n'est plus envoyé à partir de ce moment, donc un nouvel essai est un nouveau message. À
+partir de 0.18.4, son débit est rendu en une seconde à une minute environ, sauf si un fournisseur
+l'avait déjà ; il est alors livré et reste débité. Sur les
 passerelles plus anciennes, il pouvait encore être en route, et seul un nouvel essai avec le même
 `client_ref` était sans risque. Voir
 [Erreurs et codes de statut](/developers/grpc/errors#outcome_unknown-refusé-et-sans-risque-à-réessayer).

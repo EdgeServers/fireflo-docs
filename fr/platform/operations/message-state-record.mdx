@@ -1,0 +1,151 @@
+---
+title: "L'enregistrement d'état de chaque message"
+description: "À partir de 0.18.4, la passerelle garde une ligne par message qui dit si un fournisseur l'a pris ou si son argent a été rendu. En 0.18.4, elle ne fait qu'enregistrer. Ce qu'elle contient, ses trois réglages, et ce qu'il faut surveiller."
+---
+
+À partir de 0.18.4. La passerelle garde **un enregistrement d'état pour chaque message** : une ligne
+dans la table `message_fate` qui dit ce qu'est devenu l'argent du message.
+
+| État | Écrit quand |
+| :--- | :--- |
+| **SENT** | Un fournisseur accepte le message, ou une partie de celui-ci. La ligne nomme le premier fournisseur qui l'a accepté et les parties acceptées |
+| **RETURNED** | L'argent et les unités du message sont rendus après sa transmission dans la passerelle, avec la raison : il a expiré, il a été annulé, le fournisseur l'a refusé, il n'avait pas de route, un filtre l'a arrêté, il a été purgé, ou sa transmission était incertaine |
+| *aucune ligne* | Le message est encore en route. Un message refusé à l'entrée — pas de crédit, une file pleine, un refus de template — n'a pas de ligne non plus : il n'a jamais été transmis |
+
+Un message qu'un fournisseur a pris ne peut jamais devenir RETURNED. Quand deux parties de la
+passerelle essaient de rendre l'argent du même message, la seconde trouve la ligne de la première.
+
+## En 0.18.4, l'enregistrement ne fait qu'enregistrer
+
+Jusqu'à 0.18.3, « ce message a-t-il été envoyé ? » et « son argent a-t-il été rendu ? » trouvent leur
+réponse dans plusieurs tables, chacune avec sa propre vérification pour que la réponse ne soit donnée
+qu'une fois. L'enregistrement d'état doit devenir le seul endroit où chaque partie de la passerelle
+écrit et pose la question.
+
+**En 0.18.4, il ne décide rien.** Chaque remboursement, chaque envoi et chaque abandon est décidé
+exactement comme en 0.18.3, par les vérifications existantes. Chaque fois que l'une de ces
+vérifications répond, la passerelle interroge aussi l'enregistrement d'état, compare les deux réponses
+et compte un désaccord. C'est la réponse de la vérification existante qui est utilisée. Si une écriture
+ou une lecture échoue — la base de données est absente, une file est pleine — c'est compté et rien
+d'autre ne se passe : le message continue comme il l'aurait fait.
+
+**Le plan pour 0.18.5 est de laisser l'enregistrement décider.** Avant cela, il doit être d'accord
+avec les vérifications existantes sur du trafic réel. C'est pourquoi 0.18.4 l'enregistre et compte
+chaque désaccord.
+
+## Réglages
+
+Les trois sont facultatifs. La page Gateway settings du panneau de contrôle les liste. Chacun est lu au
+démarrage : redémarrez la passerelle pour le changer.
+
+| Clé | Portée | Défaut | Ce qu'il contrôle |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | globale (toute la passerelle) | `shadow` | Si l'enregistrement d'état est tenu. `shadow` : écrit et comparé avec les vérifications existantes, sans rien décider. `off` : rien n'est écrit dans `message_fate` ni lu, et la passerelle se comporte exactement comme 0.18.3. Toute autre valeur est lue comme `off`, et le log le dit une fois au démarrage |
+| `smsg.message.fate.retention.days` | globale | `8` | Combien de jours d'enregistrements d'état sont conservés. La table a une partition par jour ; les jours plus anciens sont supprimés. Une valeur sous `3` est lue comme `3` |
+| `smsg.persist.linger.ms.fate` | globale | `20` | Combien de temps, en millisecondes, le writer des enregistrements SENT attend pour remplir un lot avant de l'écrire. Un lot plein n'attend jamais |
+
+**Gardez les enregistrements au moins aussi longtemps que vos topics Kafka gardent les messages.** Sur
+le backbone Kafka, la passerelle avertit au démarrage (`message.fate.retention.short`) quand
+`smsg.kafka.retention.hours` est plus long que `smsg.message.fate.retention.days`.
+
+## Ce qu'il faut surveiller
+
+### Santé
+
+`/ops/health` a un bloc `message_fate` :
+
+| Champ | Signification |
+| :--- | :--- |
+| `mode` | `shadow` ou `off`, d'après `smsg.message.fate.mode` |
+| `mismatches_1h` | Combien de fois, dans la dernière heure, l'enregistrement d'état et une vérification existante n'ont pas été d'accord. Les messages d'avant le début de l'enregistrement sont laissés de côté. **Il doit rester à 0** |
+| `unsettled_returned` | Les remboursements écrits comme RETURNED dans l'enregistrement mais pas encore émis. Compté une fois par minute, et vide jusqu'au premier comptage. Il doit rester à 0 |
+| `replaying` | `true` tant que ce nœud écrit encore les enregistrements SENT que la dernière exécution a laissés dans son journal local ; `false` à partir du moment où `message.fate.replay.done` est journalisé |
+
+Le writer des enregistrements SENT est l'une des voies d'écriture en base de données dans
+`persist_streams` de la santé, comme le writer des enregistrements d'appels.
+
+### Métriques
+
+| Métrique | Compte |
+| :--- | :--- |
+| `fireflo_message_fate_written_total` | Les enregistrements d'état écrits ou modifiés, par `transition` : `sent` (un nouvel enregistrement SENT), `sent_merged` (une partie de plus d'un message long acceptée), `sent_after_return` (un fournisseur a pris un message après que son argent a été rendu) |
+| `fireflo_message_fate_mismatch_total` | Les désaccords, étiquetés par `guard` (la vérification existante qui a décidé) et `kind` (ci-dessous) |
+
+### Lignes de log
+
+```text
+message.fate mode=shadow retentionDays=8 since=… replaying=…: SENT and RETURNED records are written and compared with the existing guards, which still decide everything
+message.fate.replay.done records=N ms=T: the SENT records the previous process left are written
+message.fate.mismatch guard=… kind=… serial=… … total=N
+```
+
+La première ligne est écrite une fois au démarrage. Avec `smsg.message.fate.mode=off`, elle devient
+`message.fate mode=off`. Si la base de données n'a pas de table `message_fate` — la mise à jour a été
+faite sans `--migrate` —, la passerelle le dit dans un avertissement et n'enregistre rien.
+
+La deuxième ligne arrive une fois après un démarrage, quand les enregistrements que l'exécution
+précédente n'avait pas encore écrits sont dans la base de données. `records` est leur nombre et `ms` le
+temps que cela a pris.
+
+La troisième ligne est écrite au plus une fois toutes les dix secondes. `serial` est l'identifiant du
+message ; cherchez-le dans les enregistrements d'appels.
+
+## Quand l'enregistrement n'est pas d'accord
+
+Un désaccord n'est jamais une erreur, et il ne change jamais ce qui arrive à un message. Il dit que
+l'enregistrement d'état aurait répondu autrement, et où.
+
+| `kind` | Signification | Attendu ? |
+| :--- | :--- | :--- |
+| `would_not_refund_sent` | Un débit a été rendu pour un message que l'enregistrement dit pris par un fournisseur | Seulement après qu'un fournisseur a relu sa file, ou après un crash. Cherchez le message : s'il a été livré, le remboursement était une erreur |
+| `would_not_refund_twice` | Un débit a été rendu pour un message dont le débit avait déjà été rendu | Non |
+| `would_refund_unclaimed` | Une vérification existante a refusé de rendre l'argent, et l'enregistrement seul l'aurait rendu | Non |
+| `would_drop_sent_elsewhere` | Un fournisseur enverrait un message qu'un autre fournisseur a déjà pris | Après qu'un message a été re-routé puis relu |
+| `would_skip_parts` | Certaines parties d'un message long ont été prises, pas toutes | Après un crash au milieu d'un message long |
+| `fate_missing_recent` | La vérification existante connaît le message, l'enregistrement pas encore : il attend sans doute encore d'être écrit | Après un redémarrage avec des enregistrements encore à écrire, ou pendant que la base de données est lente. Il doit retomber à 0 |
+| `old_missing_recent` | L'inverse : l'enregistrement connaît le message, les tables existantes pas encore | Comme ci-dessus |
+| `fate_missing_old` | Le message a été créé avant que la passerelle commence à tenir l'enregistrement, ou avant le plus ancien jour conservé | Ce n'est pas un désaccord, et il est laissé hors de `mismatches_1h`. Il disparaît au fil de la durée de conservation |
+| `other` | Tout le reste | Non |
+
+**Que faire.** Laissez la passerelle tourner : en 0.18.4, l'enregistrement ne décide rien, donc un
+désaccord ne fait aucun mal. Si `mismatches_1h` ne reste pas à 0, ou si vous voyez un `kind` marqué
+« Non » ci-dessus, envoyez les lignes `message.fate.mismatch`, avec la version de la passerelle, à
+**support@fireflo.au**. `mismatches_1h` doit rester à 0 pendant une semaine sur votre passerelle avant
+que vous preniez la release qui laisse l'enregistrement décider.
+
+## Ce que cela coûte
+
+Mesuré sur une machine de test à 500 messages par seconde :
+
+- environ **18 % de lignes en plus** écrites dans la base de données ;
+- environ **300 octets** pour chaque message ;
+- **aucun changement mesurable** de latence.
+
+Les enregistrements SENT sont écrits derrière le message, par lots, comme les enregistrements
+d'appels : aucune session fournisseur n'attend la base de données pour eux. Les parties suivantes d'un
+message long mettent à jour la même ligne. Les remboursements sont rares et écrivent une ligne chacun.
+
+## L'arrêter
+
+Réglez `smsg.message.fate.mode=off` et redémarrez la passerelle. Elle n'écrit et ne lit alors plus rien,
+comme 0.18.3. La table reste et est ignorée. Rien d'autre ne change, car en 0.18.4 rien ne dépend de
+l'enregistrement.
+
+Revenir au binaire 0.18.3 ne demande rien non plus : il ne lit jamais la table.
+
+## Après la mise à jour
+
+`fireflo-install update --migrate` crée la table, vide, avec ses partitions. Rien d'existant n'est
+réécrit. Les messages envoyés avant la mise à jour n'ont pas de ligne : une vérification qui pose la
+question sur l'un d'eux est comptée comme `fate_missing_old`, pas comme un désaccord.
+
+## Voir aussi
+
+<CardGroup cols={2}>
+  <Card title="Versioning et mise à niveau" icon="code-branch" href="/platform/project/releases#mettre-à-niveau-vers-0184">
+    Ce que change 0.18.4, et ce qui reste connu dans cette version.
+  </Card>
+  <Card title="Santé en direct" icon="heart-pulse" href="/platform/operations/live-health">
+    L'endpoint `/ops/health` et les champs qui valent une alerte.
+  </Card>
+</CardGroup>

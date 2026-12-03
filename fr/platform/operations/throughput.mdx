@@ -81,6 +81,12 @@ La leçon générale : **quand un vendeur est la contrainte, rythmez vers lui pl
   <Step title="Perte au plafond de tentatives">
     `message.dropped reason=maxAttempts` est l'état final de tout ce qui précède.
   </Step>
+  <Step title="Fenêtre en cours face à la capacité de la fenêtre">
+    À partir de 0.18.4, la santé montre `window_in_flight` et `window_capacity` pour chaque fournisseur.
+    Avec une file profonde, en cours égal à la capacité signifie que ce sont les réponses du fournisseur
+    qui limitent ; bien en dessous de la capacité, ce sont les voies d'envoi. Voir
+    [Voies d'envoi](/platform/connections/vendors#voies-denvoi).
+  </Step>
 </Steps>
 
 ## Mises en garde

@@ -38,6 +38,8 @@ Un job de scrape retournant 404 ressemble à « pas de données » sur un tablea
 | `fireflo_whitelist_would_reject` | Ce que le mode report-only **aurait** refusé |
 | `fireflo_balance_debits_refused` | Refusés faute de crédit prépayé |
 | `fireflo_balance_refills_attempted` / `_failed` | Réservations de blocs commencées, et celles qui n'ont rien trouvé |
+| `fireflo_message_fate_written_total` | À partir de 0.18.4. Enregistrements d'état écrits ou modifiés, par `transition` : `sent` (un nouvel enregistrement SENT), `sent_merged` (une partie de plus acceptée) et `sent_after_return` (un fournisseur a pris un message après que son argent a été rendu). Voir [L'enregistrement d'état de chaque message](/platform/operations/message-state-record) |
+| `fireflo_message_fate_mismatch_total{guard,kind}` | À partir de 0.18.4. Nombre de fois où l'enregistrement d'état n'était pas d'accord avec la vérification existante qui a décidé. En 0.18.4, cela ne change rien ; la courbe doit rester plate. Si elle monte, prévenez support@fireflo.au |
 
 Toutes des jauges, lues au moment du scrape, donc **aucune ne coûte quoi que ce soit par message**.
 

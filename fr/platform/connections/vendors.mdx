@@ -111,6 +111,77 @@ d'être retentés localement ; `status.retry.router` renvoie pour une autre rout
 première réponse plutôt qu'après vingt. Les opérateurs qui signifient une surcharge transitoire
 par lui sont ré-optés par vendor : `status.retry.worker = 20,88,69`.
 
+## Voies d'envoi
+
+Un fournisseur envoie par un certain nombre de **voies d'envoi**. Une voie prend un message dans la file
+du fournisseur, attend que le `tps` du fournisseur le permette, et transmet le message à l'un des binds
+du fournisseur. Elle ne prend le message suivant qu'une fois cette transmission terminée. La
+transmission comprend l'attente d'une place libre dans la fenêtre du bind et l'écriture du message sur
+la connexion ; elle n'attend pas la réponse du fournisseur.
+
+Quatre réglages décident de la vitesse d'envoi d'un fournisseur. Les quatre se règlent **par
+fournisseur**, et la limite la plus basse l'emporte :
+
+| Réglage | Clé | Portée | Ce qu'il limite |
+| :--- | :--- | :--- | :--- |
+| Débit | `tps` | un fournisseur | Le nombre maximal de messages par seconde envoyés à ce fournisseur. `0` signifie aucune limite |
+| Voies d'envoi | `threadCount` | un fournisseur (ou tous les fournisseurs, avec `outSms.default.threadCount`) | Combien de messages sont transmis aux binds en même temps, donc à quelle vitesse les messages atteignent les binds |
+| Binds | `connections.transceivers` + `connections.transmitters` | un fournisseur | Combien de sessions d'envoi le fournisseur a. Les binds receiver n'envoient pas |
+| Fenêtre | `windowSize` | un fournisseur, pour chaque bind | Combien de messages peuvent attendre en même temps la réponse du fournisseur sur un bind. Binds × fenêtre est le maximum en cours à un instant donné |
+
+**À partir de 0.18.4, laissez `threadCount` vide et la passerelle choisit.** Elle utilise une voie pour
+chaque tranche de 40 messages par seconde du `tps` du fournisseur :
+
+- au moins 4 et au plus 64 ;
+- jamais plus que binds × fenêtre, car une voie au-delà des places libres de la fenêtre ne peut
+  qu'attendre ;
+- avec `tps` à `0` (aucune limite), deux voies pour chaque bind d'envoi.
+
+Un `tps` de 1000 donne 25 voies. Le nombre suit les changements de `tps`, du nombre de binds et de
+`threadCount` **sans redémarrage** : les nouvelles voies démarrent aussitôt, et les voies devenues
+inutiles s'arrêtent dès qu'elles sont inactives, jamais avec un message en main. Les binds d'envoi sont
+comptés sur l'hôte principal et sur chacun des `extra.hosts` ; les receivers et les hôtes de secours ne
+comptent pas.
+
+Jusqu'à 0.18.3, un fournisseur avait 4 voies sauf si `threadCount` était réglé, ce qui retenait un
+fournisseur rapide bien en dessous de son `tps`.
+
+**Quand `threadCount` est réglé, votre nombre est utilisé**, comme avant. `0`, un nombre négatif ou
+quelque chose qui n'est pas un nombre compte comme non réglé. Si vous avez réglé `threadCount` à la main
+par le passé pour rendre un fournisseur plus rapide, retirez-le et laissez la passerelle choisir. Le
+panneau de contrôle affiche ce réglage sous le nom **Send lanes**.
+
+La passerelle écrit une ligne au démarrage d'un fournisseur et à chaque changement du nombre :
+
+```text
+send.lanes worker=smppclient.acme lanes=25 source=derived tps=1000 binds=5 window=100 (start)
+```
+
+`source` vaut `derived` quand la passerelle a choisi le nombre, et `set` quand c'est votre
+`threadCount`. La fin de la ligne dit pourquoi elle a été écrite, et après un changement aussi le nombre
+d'avant.
+
+La santé montre la même chose pour chaque fournisseur, dans `workers[]` :
+
+| Champ | Signification |
+| :--- | :--- |
+| `send_lanes` | Combien de voies d'envoi le fournisseur fait tourner en ce moment |
+| `send_lanes_source` | `derived` ou `set`, comme dans la ligne de log |
+| `window_in_flight` | Les messages envoyés sur les binds d'envoi du fournisseur et pas encore répondus |
+| `window_capacity` | Les places qu'ont les fenêtres de ces binds |
+
+**Ces deux nombres vous disent ce qui retient un fournisseur sous son `tps`.** Avec une file profonde :
+
+- `window_in_flight` égal ou proche de `window_capacity` : ce sont les réponses du fournisseur qui
+  limitent. Plus de voies ne feraient qu'attendre une place. Demandez au fournisseur plus de binds ou
+  une fenêtre plus grande.
+- `window_in_flight` bien en dessous de `window_capacity`, et le débit mesuré plat sous le `tps` : ce
+  sont les voies qui limitent. Augmentez `threadCount`, ou retirez-le pour qu'il suive le `tps`.
+
+Les voies tournent côte à côte, donc deux messages vers un même numéro peuvent atteindre le fournisseur
+dans n'importe quel ordre. Les parties d'un message long sont toujours transmises à un seul bind par
+une seule voie, dans l'ordre.
+
 ## Format du numéro du destinataire
 
 Les destinataires arrivent chez le fournisseur exactement comme vos clients les ont envoyés, sauf si

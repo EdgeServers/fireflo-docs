@@ -118,9 +118,15 @@ un `client_ref` est refusé de cette façon ; un envoi sans référence ne l'est
 
 <Accordion title="503 OUTCOME_UNKNOWN">
 La passerelle n'a pas pu confirmer à temps la transmission de votre message. À partir de 0.18.2, il a
-été refusé : le débit est rendu aussitôt, il ne sera pas envoyé et son `client_ref` est de nouveau
-libre, donc **un nouvel essai est sans risque** et constitue un nouveau message. Le `messageId` de la
-réponse désigne le message refusé.
+été refusé : il n'est plus envoyé à partir de ce moment, et son `client_ref` est de nouveau libre,
+donc **un nouvel essai est sans risque** et constitue un nouveau message. Le `messageId` de la réponse
+désigne le message refusé.
+
+**À partir de 0.18.4, le débit est rendu dès que la passerelle sait que le message n'a pas été
+envoyé** : en une seconde environ, ou environ une minute après le refus quand le message n'est jamais
+arrivé dans la passerelle. 0.18.2 et 0.18.3 le rendaient aussitôt. Si un fournisseur avait déjà le
+message, il est livré et reste débité. Réessayez avec le même `client_ref`. Un nouvel essai sur un solde
+presque vide peut être refusé faute de crédit jusqu'à l'arrivée du remboursement.
 
 Avant 0.18.2, un tel message pouvait encore être envoyé et restait débité : ne le réessayez donc qu'avec
 le même `client_ref` si vous ne pouvez pas être sûr de la version qu'exécute votre fournisseur.

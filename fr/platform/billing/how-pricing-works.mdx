@@ -27,6 +27,12 @@ Le coût est **recalculé à chaque tentative**. Un message re-routé après un 
 vendor à un autre coût, et chaque tentative est costée séparément — tandis que le client est
 facturé **une seule fois**, quel que soit le nombre de vendors essayés.
 
+**Un message re-routé n'est aussi tarifé qu'une fois dans les enregistrements d'appels** (à partir de
+0.18.4). Quand le premier fournisseur répondait en retard et que le second fournisseur acceptait aussi
+le message, les deux enregistrements d'appels portaient le prix. Le client n'était débité qu'une fois,
+mais le chiffre d'affaires lu dans les enregistrements d'appels était trop élevé. Désormais, seule la
+première acceptation porte le prix ; l'autre enregistrement d'appel n'en a pas.
+
 ## La table de tarifs
 
 Les tarifs utilisent la grammaire de routage avec le montant à la place où le routage met la cible :

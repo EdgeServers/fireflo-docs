@@ -75,6 +75,20 @@ règle avec moins de conditions. Retirer une condition rendrait la règle plus l
 serait silencieux et router ou tarifer les mauvaises choses.
 </Warning>
 
+## L'enregistrement d'état des messages
+
+À partir de 0.18.4. Trois réglages pour la table `message_fate`, une ligne par message qui dit si un
+fournisseur l'a pris ou si son argent a été rendu. En 0.18.4, l'enregistrement ne fait qu'enregistrer ;
+il ne décide rien. Les trois sont lus au démarrage : redémarrez pour les changer. Ce qu'est
+l'enregistrement et ce qu'il faut surveiller :
+[L'enregistrement d'état de chaque message](/platform/operations/message-state-record).
+
+| Propriété | Portée | Défaut | Description |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | globale | `shadow` | `shadow` : écrire l'enregistrement et le comparer avec les vérifications existantes, sans rien décider. `off` : ne rien écrire ni lire, exactement comme 0.18.3. Toute autre valeur est lue comme `off`. |
+| `smsg.message.fate.retention.days` | globale | `8` | Jours d'enregistrements conservés, une partition par jour. Une valeur sous `3` est lue comme `3`. Gardez-la au moins aussi longue que `smsg.kafka.retention.hours` sur le backbone Kafka. |
+| `smsg.persist.linger.ms.fate` | globale | `20` | Millisecondes pendant lesquelles le writer des enregistrements SENT attend pour remplir un lot. Un lot plein n'attend jamais. |
+
 ## Ce qui change quand vous êtes en mode `db`
 
 - Un changement prend jusqu'à un intervalle de poll, contre environ 200 ms pour une édition de

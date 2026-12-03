@@ -13,7 +13,7 @@ ci-dessous. Voir [Niveaux de propriétés](/reference/config/paths).
 | :--- | :--- | :--- |
 | `maxRetries` | `1` | **Total** de `submit_sm` que ce fournisseur peut recevoir pour un message, pas par passe de routage. `0` est illimité. |
 | `tps` | `0` | Transactions par seconde. `0` est sans mesure. |
-| `threadCount` | `1` | Threads worker. |
+| `threadCount` | fournisseur : non réglé (la passerelle choisit) ; tout autre worker : `4` | **Voies d'envoi** : combien de messages ce worker transmet en même temps. Cela limite la vitesse à laquelle les messages atteignent les binds d'un fournisseur, pas combien les binds en portent. À partir de 0.18.4, quand il n'est pas réglé sur un fournisseur, la passerelle utilise une voie pour chaque tranche de 40 msg/s du `tps` du fournisseur, au moins 4, au plus 64, et jamais plus que binds × fenêtre. Un nombre que vous réglez est utilisé tel quel. Appliqué sans redémarrage. Voir [Voies d'envoi](/platform/connections/vendors#voies-denvoi). Avant 0.15.1, la valeur par défaut était `1`. |
 | `queue.honourPriorities` | `false` | Si un message de plus haute priorité passe devant. |
 | `queue.name` | `""` | Partager une file entre workers en la nommant. |
 

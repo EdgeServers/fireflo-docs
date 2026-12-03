@@ -103,6 +103,16 @@ Sur un **vendeur** cela signifie que rien n'est connecté et rien ne peut être 
 
 Sur un **listener** cela signifie généralement qu'aucun client n'est connecté maintenant. Ce qui est calme plutôt que cassé. C'est pourquoi un listener sans personne bindé n'est pas peint en rouge comme un vendeur sans session.
 
+## Champs ajoutés en 0.18.4
+
+| Champ | Signification |
+| :--- | :--- |
+| `message_fate` | L'enregistrement d'état de chaque message : `mode`, `mismatches_1h`, `unsettled_returned` et `replaying`. `mismatches_1h` doit rester à 0. Voir [L'enregistrement d'état de chaque message](/platform/operations/message-state-record#santé) |
+| `send_lanes`, `send_lanes_source` (chaque fournisseur dans `workers`) | Combien de voies d'envoi le fournisseur fait tourner en ce moment, et si la passerelle a choisi le nombre (`derived`) ou s'il s'agit du `threadCount` du fournisseur (`set`) |
+| `window_in_flight`, `window_capacity` (chaque fournisseur dans `workers`) | Les messages envoyés sur les binds d'envoi du fournisseur et pas encore répondus, et les places qu'ont leurs fenêtres. En cours égal à la capacité avec une file profonde signifie que ce sont les réponses du fournisseur qui limitent. Voir [Voies d'envoi](/platform/connections/vendors#voies-denvoi) |
+
+**Un writer de base de données bloqué se voit plus tôt.** `persist_streams` liste chaque voie qui écrit dans la base de données, avec `stalled_seconds` (0 tant qu'elle écrit). À partir de 0.18.4, une voie dont le writer est resté 10 secondes sur un même lot s'y affiche aussitôt, au lieu de seulement après la période du watchdog de blocage (`smsg.persist.stall.seconds`, 60 par défaut).
+
 ## Dans le control panel
 
 La **pastille de santé** dans l'en-tête de chaque page du panel lit cet endpoint : un point, un mot comme **Healthy**, et le débit sortant. Choisissez-la pour ouvrir **Health**, qui est la même réponse mise en page pour être lue. Elle est lue dans la mémoire du gateway en marche, pas dans la base de données, et disparaît quand le processus redémarre.

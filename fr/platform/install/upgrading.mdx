@@ -46,6 +46,16 @@ scripts/fireflo verify
 scripts/fireflo version      # ce qui TOURNE, pas ce qui est sur le disque
 ```
   </Step>
+  <Step title="Vérifier le fichier d'environnement">
+```bash
+sudo scripts/fireflo env check
+```
+    À partir de 0.18.4. Une mise à jour n'ajoute jamais de nouvelles entrées à `fireflo.env`. Cette
+    commande liste les entrées dont la nouvelle release a besoin ou qu'elle recommande et que votre
+    fichier n'a pas, et se termine avec `1` quand une entrée nécessaire manque. Elle n'affiche jamais une
+    valeur. Voir
+    [Vérifier le fichier d'environnement](/reference/cli/fireflo#vérifier-le-fichier-denvironnement).
+  </Step>
 </Steps>
 
 <Note>
@@ -58,7 +68,7 @@ La version du panel répète la release gateway contre laquelle il a été const
 
 | Gateway | Panel |
 | :--- | :--- |
-| `0.18.3` | `0.18.3.0` |
+| `0.18.4` | `0.18.4.0` |
 
 Le panel vérifie l'appariement à l'exécution et rapporte une non-correspondance à l'écran. Une paire non correspondante n'est pas nécessairement cassée. Mais cela signifie que le panel décrit un gateway contre lequel il n'a pas été construit, et une fonctionnalité ajoutée dans le plus récent peut être manquante ou mal rendue.
 

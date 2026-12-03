@@ -110,7 +110,7 @@ réseau. Les deux sont permanentes, ne réessayez ni l'une ni l'autre.
 | 503 | code `CREDIT_PENDING` | À partir de 0.17.2. Le compte est approvisionné, mais son crédit n'a pas été confirmé en 5 secondes, le plus souvent parce que la base de la passerelle était lente ou ne répondait pas. Porte `Retry-After: 2`. Rien n'a été débité. Avant 0.17.2, ce cas répondait comme une file pleine. |
 | 503 | un message de file pleine, sans `code` | La file de la passerelle est à sa limite, ou (à partir de 0.17.2) trop de messages du compte attendent déjà leur crédit. Rien n'a été débité, ou le débit a été remboursé. |
 | 503 | code `DB_UNAVAILABLE` | La base de données de la passerelle ne suit pas, ou (à partir de 0.18.2) un envoi portant un `client_ref` n'a pas pu faire vérifier sa référence, ou un premier envoi sous cette référence est encore en cours. Porte `Retry-After: 5`. Rien n'a été débité. |
-| 503 | code `OUTCOME_UNKNOWN`, avec `data.messageId` | La transmission du message n'a pas été confirmée à temps. Porte `Retry-After: 5`. À partir de 0.18.2, le message est refusé, son débit rendu aussitôt, et il n'est jamais envoyé ; son `client_ref` est libéré. Avant 0.18.2, il pouvait encore être envoyé et restait débité. |
+| 503 | code `OUTCOME_UNKNOWN`, avec `data.messageId` | La transmission du message n'a pas été confirmée à temps. Porte `Retry-After: 5`. À partir de 0.18.2, le message est refusé et son `client_ref` est libéré. À partir de 0.18.4, son débit est rendu dès que la passerelle sait qu'il n'a pas été envoyé : en une seconde environ quand il est arrêté dans la passerelle, environ une minute après le refus quand il n'y est jamais arrivé ; 0.18.2 et 0.18.3 le rendaient aussitôt. Si un fournisseur l'avait déjà, il est livré et reste débité. Avant 0.18.2, il pouvait encore être envoyé et restait débité. |
 
 <Warning>
 **Il n'y a pas de `Retry-After` sur un `429`.** Faites votre propre backoff — exponentiel, avec du
@@ -130,7 +130,7 @@ suivante.
 | 503 avec le code `UNITS_PENDING` | **Oui**, après `Retry-After` | Les unités reviennent en quelques secondes. |
 | 503 avec le code `CREDIT_PENDING` | **Oui**, après `Retry-After` | Le crédit est confirmé dès que la base répond. |
 | 503 avec le code `DB_UNAVAILABLE` | **Oui**, après `Retry-After`, avec le même `client_ref` | À partir de 0.18.2, un nouvel essai avec la référence reçoit la réponse du premier envoi une fois celui-ci terminé, et n'est jamais envoyé deux fois. |
-| 503 avec le code `OUTCOME_UNKNOWN` | **Oui**, après `Retry-After` | À partir de 0.18.2, le message a été refusé et remboursé et ne sera pas envoyé. Sur les passerelles plus anciennes, ne réessayez qu'avec le même `client_ref`. |
+| 503 avec le code `OUTCOME_UNKNOWN` | **Oui**, après `Retry-After` | À partir de 0.18.2, le message a été refusé, et il est remboursé sauf si un fournisseur l'avait déjà (à partir de 0.18.4, le remboursement arrive en une minute environ, pas aussitôt). Sur les passerelles plus anciennes, ne réessayez qu'avec le même `client_ref`. |
 | 503 avec un autre `code`, ou un message de file pleine | **Oui**, avec backoff | Celui de la passerelle elle-même ; il se résout quand la passerelle se vide. |
 | 502, 504, ou un 503 sans corps JSON FireFlo | **Oui** | Pas depuis la passerelle. Un proxy en amont. |
 

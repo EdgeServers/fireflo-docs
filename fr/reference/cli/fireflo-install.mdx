@@ -36,6 +36,14 @@ tenant](/platform/install/multiple-instances#removing-a-tenant).
 </Warning>
 
 <Note>
+**`update` n'ajoute jamais rien à `fireflo.env`.** À partir de 0.18.4, il se termine par une ligne
+quand la nouvelle release lit des entrées que votre fichier n'a pas, et cette ligne nomme la commande
+qui les liste : lancez
+[`fireflo env check`](/reference/cli/fireflo#vérifier-le-fichier-denvironnement) une fois la mise à
+jour terminée.
+</Note>
+
+<Note>
 **Il n'y a pas de verbe `uninstall`.** La suppression est manuelle, et un tenant représente plus
 d'unités qu'il n'y paraît : la passerelle écrit `fireflo-<name>.service` plus une paire
 `-logclean.timer` et `-logclean.service`.

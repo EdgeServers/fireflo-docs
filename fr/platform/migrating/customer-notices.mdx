@@ -156,6 +156,10 @@ SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
 
 **Dites que rien n'a été facturé.** Chacun de ces refus a été remboursé ou n'a jamais été facturé.
 
+<Note>
+**À partir de 0.18.4, un refus `outcomeUnknown` est remboursé un peu plus tard, pas aussitôt** : en une seconde environ quand le message est arrêté dans la passerelle, environ une minute après le refus quand il n'y est jamais arrivé. Un message qu'un fournisseur avait déjà est livré et reste débité. Un client qui réessaie aussitôt sur un solde presque vide peut être refusé faute de crédit jusqu'à l'arrivée du remboursement. Voir [Mettre à niveau vers 0.18.4](/platform/project/releases#mettre-à-niveau-vers-0184).
+</Note>
+
 ## Deux phrases qui ne doivent pas être adoucies
 
 Quoi que ce soit d'autre soit réécrit pour convenir au ton de votre plateforme, celles-ci survivent intactes :

@@ -11,6 +11,7 @@ le verbe, et savoir laquelle est l'essentiel pour savoir l'utiliser.
 | `db`, `bootstrap`, `import`, `show` | La base de données directement | Non |
 | `send` | Le port de **message**, comme le ferait un client | Oui |
 | `load` | Un **listener SMPP**, comme le ferait un client — rien d'autre | Oui |
+| `env` | Le fichier `fireflo.env` uniquement — à partir de 0.18.4 | Non |
 | tout le reste | Le port **opérationnel**, 9000 par défaut | Oui |
 
 <Warning>
@@ -310,6 +311,43 @@ comme cela qu'on supprime un client.
 `--reset-database` vide chaque table, en revenant à l'état juste après `db migrate`. Il refuse sauf
 si `FIREFLO_DB_RESET=true`, refuse tant que la passerelle est joignable, et vous demande de taper le
 nom de la base.
+
+## Vérifier le fichier d'environnement
+
+À partir de 0.18.4. Le `fireflo.env` d'une installation est écrit une seule fois, quand la passerelle
+est installée. Une mise à jour n'y ajoute jamais rien, donc les entrées que lisent les releases
+suivantes manquent sans bruit. `fireflo env check` compare le fichier avec ce que lit ce build.
+
+```bash
+sudo fireflo env                                  # every entry this build reads: set, empty, placeholder, commented out or missing
+sudo fireflo env check                            # what is missing or wrong
+sudo fireflo env check --print-missing            # every missing recommended entry, commented out, ready to paste
+sudo fireflo env check --file /path/to/fireflo.env   # check another file
+```
+
+Elle lit le fichier et rien d'autre : elle n'a besoin ni d'une passerelle en marche ni de la base de
+données, et elle ne change rien. **Elle n'affiche jamais une valeur**, seulement des noms et des états,
+donc vous pouvez coller sa sortie dans un ticket de support. Le fichier contient des secrets et seul
+son propriétaire peut le lire, d'où `sudo`.
+
+`check` range ce qu'elle trouve en quatre groupes :
+
+| Groupe | Ce qu'il liste | Code de sortie |
+| :--- | :--- | :--- |
+| **Missing and needed now** | Une entrée sans laquelle cette configuration ne peut pas tourner, et pourquoi elle est nécessaire | `1` |
+| **Missing, recommended** | Une entrée que cette release documente et que votre fichier ne règle pas ni ne montre dans un commentaire, avec sa valeur par défaut et ce qu'elle fait. Quand plus de cinq manquent, les cinq plus récentes sont montrées avec le nombre des autres ; `--print-missing` les affiche toutes | — |
+| **Set but obsolete or unknown** | Une entrée que plus rien ne lit, ou un nom que rien ne lit du tout, avec le nom réel le plus proche quand il y en a un | `1` pour un interrupteur qui empêche la passerelle de démarrer |
+| **Set but suspicious** | Par exemple une valeur vide, un espace réservé, une ligne réglée deux fois, ou un fichier que d'autres comptes peuvent lire | `1` pour une valeur que la passerelle refuse |
+
+Le code de sortie `0` signifie que rien ne doit être corrigé ; les notes peuvent quand même valoir la
+lecture. `1` signifie que quelque chose doit être corrigé avant que la passerelle puisse tourner telle
+qu'elle est configurée. `2` signifie que le fichier n'a pas pu être lu.
+
+`--print-missing` ne modifie pas le fichier. Lisez ce qu'elle affiche, collez ce que vous voulez dans
+`fireflo.env`, retirez le `#` de ce que vous comptez régler, et redémarrez la passerelle.
+
+`fireflo-install update` renvoie vers cette commande quand la nouvelle release lit des entrées que
+votre fichier n'a pas.
 
 ## Environnement
 

@@ -100,6 +100,21 @@ version de la passerelle, à **support@fireflo.au** : elle montre pourquoi le me
 Mettre la clé à `0` désactive cette reprise (redémarrez pour l'appliquer) ; voir
 [Limites](/reference/config/limits#files-kafka-des-fournisseurs).
 
+## Après que la passerelle a été tuée : `vendor.guard.backlog`
+
+À partir de 0.18.4. Après un kill (pas un arrêt normal), les enregistrements d'appels que l'exécution
+tuée n'avait pas encore écrits sont écrits au démarrage suivant. Tant qu'ils ne le sont pas, un
+fournisseur retient les messages qu'il relit et qui ont pu être envoyés, et vérifie de nouveau toutes
+les cinq secondes, pendant deux minutes au plus.
+
+| Ligne de log | Signifie | Que faire |
+| :--- | :--- | :--- |
+| `vendor.guard.backlog.wait` | Le fournisseur attend les enregistrements d'appels de la dernière exécution | Rien |
+| `vendor.guard.backlog.written after=Tms` | Ils sont écrits ; le fournisseur continue | Rien |
+| `vendor.guard.backlog.gaveup after=Tms` | WARN. Après deux minutes, ils ne sont toujours pas écrits ; le fournisseur continue avec les enregistrements d'appels tels qu'ils sont, donc un message dont l'enregistrement n'était pas encore écrit peut être renvoyé | Vérifiez que la base de données répond et suit le rythme des écritures |
+
+Plus de détails dans [Files d'attente et tentatives](/platform/routing/queues-and-retries#quand-un-fournisseur-relit-sa-file-kafka).
+
 ## Les deux métriques
 
 | Métrique | Compte |

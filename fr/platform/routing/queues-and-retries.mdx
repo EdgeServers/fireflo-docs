@@ -185,6 +185,28 @@ Ce que la vérification ne peut pas voir :
 - **Les enregistrements d'appels pas encore écrits.** Un enregistrement qui attend encore dans le
   journal d'écriture différée local de la passerelle juste après un redémarrage n'est pas vu ; un
   message envoyé dans les derniers instants avant un redémarrage peut donc encore être renvoyé. Il est
-  facturé une fois.
+  facturé une fois. À partir de 0.18.4, le fournisseur attend ces enregistrements : voir ci-dessous.
+- **Après que la passerelle a été tuée** (pas après un arrêt normal), un message que le fournisseur
+  avait pris, mais dont la passerelle n'avait pas encore traité la réponse, est renvoyé : rien d'écrit
+  ne dit qu'il a été envoyé. Quelques messages en deux parties peuvent perdre l'enregistrement d'appel
+  de la partie 1 de la même façon. Les deux sont prévus pour 0.18.5.
+
+**À partir de 0.18.4, après que la passerelle a été tuée, un fournisseur attend les enregistrements
+d'appels de la dernière exécution.** Les enregistrements que l'exécution tuée n'avait pas encore écrits
+sont dans son journal local et sont écrits au démarrage suivant. Tant qu'ils ne le sont pas, un
+fournisseur retient les messages qu'il relit et qui ont pu être envoyés, au lieu de les juger d'après
+des enregistrements d'appels qui ne sont pas encore là. Il vérifie de nouveau toutes les cinq secondes
+et attend deux minutes au plus. Le log dit quand il commence et cesse d'attendre :
+
+```text
+vendor.guard.backlog.wait: the call records the previous process left in the local log are not written yet, …
+vendor.guard.backlog.written after=Tms: the call records the previous process left are written; …
+vendor.guard.backlog.gaveup after=Tms: the call records the previous process left are still not written; …
+```
+
+`gaveup` est un avertissement : après deux minutes, le fournisseur continue avec les enregistrements
+d'appels tels qu'ils sont, donc un message dont l'enregistrement est encore dans le journal local peut
+être renvoyé. Avant 0.18.4, le fournisseur n'attendait pas, et un tel message pouvait être envoyé une
+seconde fois.
 
 Que faire quand cela arrive : [Un fournisseur relit sa file](/platform/troubleshooting/vendor-reads-its-queue-again).
