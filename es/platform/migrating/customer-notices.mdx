@@ -200,6 +200,15 @@ SELECT account_id, reason, count(*) AS refused, max(rejected_at) AS last_seen
 
 **Di que no se cobró nada.** Cada uno de estos rechazos se reembolsó o nunca se cobró.
 
+<Note>
+**Desde 0.18.4 un rechazo `outcomeUnknown` se reembolsa un poco más tarde, no en el acto**: en
+aproximadamente un segundo cuando el mensaje se detiene dentro de la pasarela, y aproximadamente un
+minuto después del rechazo cuando nunca llegó a ella. Un mensaje que un proveedor ya tenía se entrega y
+sigue cobrado. Un cliente que reintenta en el acto con un saldo casi vacío puede ser rechazado por falta
+de crédito hasta que llegue el reembolso. Ver
+[Actualizar a 0.18.4](/platform/project/releases#actualizar-a-0184).
+</Note>
+
 ## Dos frases que no deben suavizarse
 
 Cualquiera que sea la reescritura para adecuar a la voz de tu plataforma, estas sobreviven intactas:

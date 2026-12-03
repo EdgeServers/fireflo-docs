@@ -89,7 +89,7 @@ solo cómo se cuenta.
 | 412 | `Got unparseable json data: <body>` | Cuerpo vacío, no JSON, o un array desnudo en lugar de un objeto. |
 | 500 | `Cannot send message` | Aceptado y no se pudo encolar. **Todo cargo se revierte.** |
 | 503 | código `DB_UNAVAILABLE` | La base de datos de la pasarela no da abasto o (desde 0.18.2) el envío lleva un `client_ref` que no se pudo comprobar o cuyo primer envío sigue en curso. Lleva `Retry-After: 5`. No se cobró nada. Reintente con el mismo `client_ref`. |
-| 503 | código `OUTCOME_UNKNOWN`, con `data.messageId` | La entrega interna del mensaje no se confirmó a tiempo; lleva `Retry-After: 5`. Desde 0.18.2 se rechaza, se reembolsa y nunca se envía, y su `client_ref` queda libre: reintente. Antes de 0.18.2 aún podía enviarse, y solo era seguro un reintento con el mismo `client_ref`. |
+| 503 | código `OUTCOME_UNKNOWN`, con `data.messageId` | La entrega interna del mensaje no se confirmó a tiempo; lleva `Retry-After: 5`. Desde 0.18.2 se rechaza y su `client_ref` queda libre: reintente. Desde 0.18.4 su cargo se devuelve en un plazo de aproximadamente un segundo a un minuto, salvo que un operador ya lo tuviera; entonces se entrega y sigue cobrado. Antes de 0.18.2 aún podía enviarse, y solo era seguro un reintento con el mismo `client_ref`. |
 
 Los errores compartidos —`401`, `403 Authentication failure`, `415`, `429`— están en
 [Errores de la API](/reference/api/errors).

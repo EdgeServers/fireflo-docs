@@ -109,6 +109,73 @@ reintentarse localmente; `status.retry.router` empuja de vuelta para otra ruta.
 primera respuesta en lugar de tras veinte. Los operadores que quieren decir sobrecarga transitoria
 con él vuelven a incluirlo por vendor: `status.retry.worker = 20,88,69`.
 
+## Carriles de envío
+
+Un vendor envía a través de varios **carriles de envío**. Un carril toma un mensaje de la cola del
+vendor, espera a que el `tps` del vendor lo permita y entrega el mensaje a uno de los binds del vendor.
+Solo toma el siguiente mensaje cuando esa entrega ha terminado. La entrega incluye esperar un hueco libre
+en la ventana del bind y escribir el mensaje en la conexión; no espera la respuesta del vendor.
+
+Cuatro ajustes deciden lo rápido que envía un vendor. Los cuatro se fijan **por vendor**, y gana el
+límite más bajo:
+
+| Ajuste | Clave | Ámbito | Qué limita |
+| :--- | :--- | :--- | :--- |
+| Tasa | `tps` | un vendor | El máximo de mensajes por segundo enviados a este vendor. `0` significa sin límite |
+| Carriles de envío | `threadCount` | un vendor (o todos los vendors, como `outSms.default.threadCount`) | Cuántos mensajes se entregan a los binds a la vez, es decir, lo rápido que los mensajes llegan a los binds |
+| Binds | `connections.transceivers` + `connections.transmitters` | un vendor | Cuántas sesiones de envío tiene el vendor. Los binds receptores no envían |
+| Ventana | `windowSize` | un vendor, para cada bind | Cuántos mensajes pueden esperar a la vez la respuesta del vendor en un bind. Binds × ventana es el máximo en vuelo a la vez |
+
+**Desde 0.18.4, deje `threadCount` sin fijar y la pasarela elige.** Usa un carril por cada 40 mensajes
+por segundo del `tps` del vendor:
+
+- como mínimo 4 y como máximo 64;
+- nunca más que binds × ventana, porque un carril que pasa de los huecos libres de la ventana solo puede
+  esperar;
+- con `tps` en `0` (sin límite), dos carriles por cada bind de envío.
+
+Un `tps` de 1000 da 25 carriles. El número sigue los cambios de `tps`, del número de binds y de
+`threadCount` **sin reinicio**: los carriles nuevos arrancan en el acto, y los que ya no hacen falta se
+detienen en cuanto están libres, nunca con un mensaje en mano. Los binds de envío se cuentan en el host
+principal y en cada uno de `extra.hosts`; los receptores y los hosts de respaldo no cuentan.
+
+Hasta 0.18.3 un vendor tenía 4 carriles salvo que se fijara `threadCount`, lo que mantenía a un vendor
+rápido muy por debajo de su `tps`.
+
+**Cuando `threadCount` está fijado, se usa su número**, como antes. `0`, un número negativo o algo que
+no es un número cuenta como no fijado. Si en el pasado fijó `threadCount` a mano para que un vendor
+fuera más rápido, quítelo y deje que la pasarela elija. El panel de control muestra el ajuste como
+**Send lanes**.
+
+La pasarela escribe una línea cuando un vendor arranca y cada vez que cambia el número:
+
+```text
+send.lanes worker=smppclient.acme lanes=25 source=derived tps=1000 binds=5 window=100 (start)
+```
+
+`source` es `derived` cuando la pasarela eligió el número, y `set` cuando es su `threadCount`. El final
+de la línea dice por qué se escribió y, tras un cambio, también el número anterior.
+
+Health muestra lo mismo para cada vendor, en `workers[]`:
+
+| Campo | Significa |
+| :--- | :--- |
+| `send_lanes` | Cuántos carriles de envío ejecuta ahora el vendor |
+| `send_lanes_source` | `derived` o `set`, como en la línea de log |
+| `window_in_flight` | Mensajes enviados por los binds de envío del vendor y aún sin respuesta |
+| `window_capacity` | Los huecos que tienen las ventanas de esos binds |
+
+**Estos dos números dicen qué mantiene a un vendor por debajo de su `tps`.** Con una cola profunda:
+
+- `window_in_flight` igual o cerca de `window_capacity`: el límite son las respuestas del vendor. Más
+  carriles solo esperarían un hueco. Pida al vendor más binds o una ventana mayor.
+- `window_in_flight` muy por debajo de `window_capacity`, y la tasa medida plana por debajo de `tps`: el
+  límite son los carriles. Suba `threadCount`, o quítelo para que siga el `tps`.
+
+Los carriles trabajan en paralelo, así que dos mensajes a un mismo número pueden llegar al vendor en
+cualquier orden. Las partes de un mensaje largo siguen yendo a un solo bind por un solo carril, en
+orden.
+
 ## Formato del número del destinatario
 
 Los destinatarios llegan al proveedor tal como los enviaron sus clientes, salvo que active **Convert

@@ -114,6 +114,19 @@ En un **proveedor** significa que nada está conectado y nada puede enviarse.
 En un **listener** normalmente significa que ningún cliente está conectado ahora mismo. Lo cual es tranquilo en lugar de
 roto. Por eso un listener sin nadie conectado no se pinta en rojo como un proveedor sin sesión.
 
+## Campos añadidos en 0.18.4
+
+| Campo | Significa |
+| :--- | :--- |
+| `message_fate` | El registro de estado de cada mensaje: `mode`, `mismatches_1h`, `unsettled_returned` y `replaying`. `mismatches_1h` debería quedarse en 0. Ver [El registro de estado de cada mensaje](/platform/operations/message-state-record#health) |
+| `send_lanes`, `send_lanes_source` (cada proveedor en `workers`) | Cuántos carriles de envío ejecuta ahora el proveedor, y si el número lo eligió la pasarela (`derived`) o es el `threadCount` del proveedor (`set`) |
+| `window_in_flight`, `window_capacity` (cada proveedor en `workers`) | Mensajes enviados por los binds de envío del proveedor y aún sin respuesta, y los huecos que tienen sus ventanas. En vuelo al nivel de la capacidad con una cola profunda significa que el límite son las respuestas del proveedor. Ver [Carriles de envío](/platform/connections/vendors#carriles-de-envío) |
+
+**Un escritor de base de datos atascado se ve antes.** `persist_streams` lista cada carril que escribe
+en la base de datos, con `stalled_seconds` (0 mientras escribe). Desde 0.18.4, un carril cuyo escritor
+lleva 10 segundos con el mismo lote lo muestra ahí en el acto, en lugar de solo tras el periodo del
+vigilante de atascos (`smsg.persist.stall.seconds`, 60 por defecto).
+
 ## En el panel de control
 
 La **píldora de salud** en la cabecera de cada página del panel lee este endpoint: un punto, una

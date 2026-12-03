@@ -171,6 +171,28 @@ Lo que la comprobación no puede ver:
   puede enviarse allí de nuevo. Se cobra una vez.
 - **Los registros de llamada aún no escritos.** Un registro que todavía espera en el log de escritura
   diferida local de la pasarela justo después de un reinicio no se ve, así que un mensaje enviado en
-  los últimos instantes antes de un reinicio aún puede enviarse de nuevo. Se cobra una vez.
+  los últimos instantes antes de un reinicio aún puede enviarse de nuevo. Se cobra una vez. Desde
+  0.18.4 el proveedor espera a esos registros: ver más abajo.
+- **Tras matar la pasarela** (no tras una parada normal), un mensaje que el proveedor había tomado,
+  pero cuya respuesta la pasarela aún no había procesado, se envía de nuevo: nada escrito dice que se
+  envió. Unos pocos mensajes de dos partes pueden perder el registro de llamada de la parte 1 del mismo
+  modo. Los dos están previstos para 0.18.5.
+
+**Desde 0.18.4, tras matar la pasarela, un proveedor espera a los registros de llamada de la última
+ejecución.** Los registros que la ejecución matada aún no había escrito están en su log local y se
+escriben en el siguiente arranque. Hasta que lo estén, un proveedor retiene los mensajes que relee y que
+pudieron enviarse, en lugar de juzgarlos contra registros de llamada que aún no están. Vuelve a
+comprobar cada cinco segundos y espera como máximo dos minutos. El log dice cuándo empieza y cuándo deja
+de esperar:
+
+```text
+vendor.guard.backlog.wait: the call records the previous process left in the local log are not written yet, …
+vendor.guard.backlog.written after=Tms: the call records the previous process left are written; …
+vendor.guard.backlog.gaveup after=Tms: the call records the previous process left are still not written; …
+```
+
+`gaveup` es un aviso: tras dos minutos el proveedor sigue con los registros de llamada tal como están,
+así que un mensaje cuyo registro sigue en el log local puede enviarse de nuevo. Antes de 0.18.4 el
+proveedor no esperaba, y un mensaje así podía enviarse una segunda vez.
 
 Qué hacer cuando ocurre: [Un proveedor relee su cola](/platform/troubleshooting/vendor-reads-its-queue-again).

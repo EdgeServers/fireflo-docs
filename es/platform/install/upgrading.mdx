@@ -49,6 +49,15 @@ scripts/fireflo verify
 scripts/fireflo version      # lo que se está EJECUTANDO, no lo que hay en disco
 ```
   </Step>
+  <Step title="Comprueba el archivo de entorno">
+```bash
+sudo scripts/fireflo env check
+```
+    Desde 0.18.4. Una actualización nunca añade entradas nuevas a `fireflo.env`. Esto lista las
+    entradas que el nuevo release necesita o recomienda y que tu archivo no tiene, y termina con `1`
+    cuando falta algo necesario. Nunca imprime un valor. Ver
+    [Comprobar el archivo de entorno](/reference/cli/fireflo#comprobar-el-archivo-de-entorno).
+  </Step>
 </Steps>
 
 <Note>
@@ -63,7 +72,7 @@ La versión del panel repite el release de gateway contra el que se construyó e
 
 | Gateway | Panel |
 | :--- | :--- |
-| `0.18.3` | `0.18.3.0` |
+| `0.18.4` | `0.18.4.0` |
 
 El panel comprueba el par en tiempo de ejecución y reporta un desajuste en pantalla. Un par desajustado no está
 necesariamente roto. Pero significa que el panel está describiendo un gateway contra el que no fue construido, y una

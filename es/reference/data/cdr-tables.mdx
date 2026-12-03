@@ -152,7 +152,8 @@ Una fila por rechazo, con `reason` y (desde V1.27.0) el código de estado del pr
 quien rechazó.
 
 **Una fila rechazada no lleva dinero.** `price`, `cost` y `margin` son `NULL` porque el crédito se
-devolvió en el momento del rechazo. Que es lo que permite que las consultas de ingresos sumen esas columnas sin un
+devolvió al rechazar (para un envío rechazado porque su traspaso fue dudoso, desde 0.18.4 hasta
+aproximadamente un minuto después). Que es lo que permite que las consultas de ingresos sumen esas columnas sin un
 filtro de resultado.
 
 ## `usage_daily`
@@ -167,6 +168,30 @@ rollup, que es por lo que es idempotente.
 El purge **rechaza borrar cualquier día sin fila `usage_daily`**, y rechaza toda la ejecución en lugar
 de saltar. Borrar un día sin resumir destruye el registro de consumo permanentemente.
 </Warning>
+
+## `message_fate`
+
+Desde 0.18.4 (esquema 1.136.0). Una fila por mensaje: **SENT** cuando un proveedor acepta alguna de
+sus partes, **RETURNED** cuando su dinero y sus unidades se devuelven después de que se pasara adelante.
+Sin fila, el mensaje sigue en camino. En 0.18.4 la fila se escribe y se compara con las comprobaciones
+existentes, y no decide nada. Ver
+[El registro de estado de cada mensaje](/platform/operations/message-state-record).
+
+| Columna | Contiene |
+| :--- | :--- |
+| `serial` | El id del mensaje. Una parte de un mensaje largo comparte la fila de su mensaje |
+| `created_day` | El día UTC del id del mensaje. Con `serial`, la clave; la tabla tiene una partición por día |
+| `account_id` | La cuenta cobrada |
+| `state` | `SENT` o `RETURNED` |
+| `reason` | Solo RETURNED: por qué se devolvió el dinero, como `expired_queue`, `vendor_refused`, `no_route` u `outcome_unknown` |
+| `vendor` | Solo SENT: el primer proveedor que aceptó alguna parte |
+| `parts`, `parts_sent` | Cuántas partes tiene el mensaje, y cuáles de ellas aceptó un proveedor |
+| `amount`, `unit_parts` | Solo RETURNED: el dinero y las unidades devueltos |
+| `settled` | Solo RETURNED: si la devolución se emitió |
+| `conflict` | `sent_after_return` cuando un proveedor aceptó el mensaje después de que se devolviera su dinero |
+| `decided_at`, `decided_by` | Cuándo se decidió el estado, y por qué nodo de la pasarela |
+
+Los días más antiguos que `smsg.message.fate.retention.days` (8 por defecto) se descartan.
 
 ## Relacionado
 

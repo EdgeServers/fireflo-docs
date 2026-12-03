@@ -94,6 +94,21 @@ pasarela, a **support@fireflo.au**: muestra por qué se detuvo el mensaje. Poner
 desactiva esta recuperación (reinicia para aplicarlo); ver
 [Límites](/reference/config/limits#colas-kafka-de-los-proveedores).
 
+## Tras matar la pasarela: `vendor.guard.backlog`
+
+Desde 0.18.4. Tras un kill (no una parada normal), los registros de llamada que la ejecución matada aún
+no había escrito se escriben en el siguiente arranque. Hasta que lo estén, un proveedor retiene los
+mensajes que relee y que pudieron enviarse, y vuelve a comprobar cada cinco segundos, durante como
+máximo dos minutos.
+
+| Línea de log | Significa | Qué hacer |
+| :--- | :--- | :--- |
+| `vendor.guard.backlog.wait` | El proveedor espera a los registros de llamada de la última ejecución | Nada |
+| `vendor.guard.backlog.written after=Tms` | Ya están escritos; el proveedor sigue | Nada |
+| `vendor.guard.backlog.gaveup after=Tms` | WARN. Tras dos minutos aún no están escritos; el proveedor sigue con los registros de llamada tal como están, así que un mensaje cuyo registro aún no se había escrito puede enviarse de nuevo | Comprueba que la base de datos responde y da abasto con las escrituras |
+
+Más en [Colas y reintentos](/platform/routing/queues-and-retries#cuando-un-proveedor-relee-su-cola-kafka).
+
 ## Las dos métricas
 
 | Métrica | Cuenta |

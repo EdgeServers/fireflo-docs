@@ -1,0 +1,146 @@
+---
+title: "El registro de estado de cada mensaje"
+description: "Desde 0.18.4 la pasarela guarda una fila por mensaje que dice si un proveedor lo tomó o si su dinero se devolvió. En 0.18.4 solo registra. Qué contiene, sus tres ajustes y qué vigilar."
+---
+
+Desde 0.18.4. La pasarela guarda **un registro de estado por cada mensaje**: una fila en la tabla
+`message_fate` que dice qué pasó con el dinero del mensaje.
+
+| Estado | Se escribe cuando |
+| :--- | :--- |
+| **SENT** | Un proveedor acepta el mensaje, o alguna de sus partes. La fila nombra el primer proveedor que lo aceptó y qué partes se aceptaron |
+| **RETURNED** | El dinero y las unidades del mensaje se devuelven después de que se pasara adelante dentro de la pasarela, con el motivo: expiró, se anuló, el proveedor lo rechazó, no tenía ruta, un filtro lo detuvo, se purgó, o su traspaso fue dudoso |
+| *sin fila* | El mensaje sigue en camino. Un mensaje rechazado en la entrada —sin crédito, una cola llena, un rechazo de plantilla— tampoco tiene fila: nunca se pasó adelante |
+
+Un mensaje que un proveedor tomó nunca puede pasar a RETURNED. Cuando dos partes de la pasarela
+intentan devolver el mismo mensaje, la segunda encuentra la fila de la primera.
+
+## En 0.18.4 el registro solo registra
+
+Hasta 0.18.3, «¿se envió este mensaje?» y «¿se devolvió su dinero?» se responden a partir de varias
+tablas, cada una con su propia comprobación de que la respuesta se da una sola vez. El registro de
+estado está pensado para ser el único sitio que cada parte de la pasarela escribe y consulta.
+
+**En 0.18.4 no decide nada.** Cada reembolso, cada envío y cada descarte se decide exactamente como en
+0.18.3, por las comprobaciones existentes. Cada vez que una de esas comprobaciones responde, la pasarela
+también consulta el registro de estado, compara las dos respuestas y cuenta un desacuerdo. Se usa la
+respuesta de la comprobación existente. Si una escritura o una consulta falla —la base de datos no está,
+una cola está llena— se cuenta y no pasa nada más: el mensaje sigue como habría seguido.
+
+**El plan para 0.18.5 es que el registro decida.** Antes, debe coincidir con las comprobaciones
+existentes con tráfico real. Por eso 0.18.4 lo registra y cuenta cada desacuerdo.
+
+## Ajustes
+
+Los tres son opcionales. La página Gateway settings del panel de control los lista. Cada uno se lee al
+arrancar: reinicia la pasarela para cambiarlo.
+
+| Clave | Ámbito | Predeterminado | Qué controla |
+| :--- | :--- | :--- | :--- |
+| `smsg.message.fate.mode` | global (toda la pasarela) | `shadow` | Si se guarda el registro de estado. `shadow`: se escribe y se compara con las comprobaciones existentes, sin decidir nada. `off`: no se escribe ni se lee nada en `message_fate`, y la pasarela se comporta exactamente como 0.18.3. Cualquier otro valor se lee como `off`, y el log lo dice una vez al arrancar |
+| `smsg.message.fate.retention.days` | global | `8` | Cuántos días de registros de estado se guardan. La tabla tiene una partición por día; los días más antiguos se descartan. Un valor menor que `3` se lee como `3` |
+| `smsg.persist.linger.ms.fate` | global | `20` | Cuánto tiempo, en milisegundos, espera el escritor de registros SENT para llenar un lote antes de escribirlo. Un lote lleno nunca espera |
+
+**Guarda los registros al menos tanto tiempo como tus topics de Kafka guardan los mensajes.** En el
+backbone Kafka la pasarela avisa al arrancar (`message.fate.retention.short`) cuando
+`smsg.kafka.retention.hours` es más largo que `smsg.message.fate.retention.days`.
+
+## Qué vigilar
+
+### Health
+
+`/ops/health` tiene un bloque `message_fate`:
+
+| Campo | Significa |
+| :--- | :--- |
+| `mode` | `shadow` u `off`, según `smsg.message.fate.mode` |
+| `mismatches_1h` | Cuántas veces, en la última hora, el registro de estado y una comprobación existente no coincidieron. Los mensajes de antes de que empezara el registro quedan fuera. **Debería quedarse en 0** |
+| `unsettled_returned` | Devoluciones escritas en el registro como RETURNED pero aún no emitidas. Se cuentan una vez por minuto, y está vacío hasta el primer recuento. Debería quedarse en 0 |
+| `replaying` | `true` mientras este nodo aún escribe los registros SENT que la última ejecución dejó en su log local; `false` desde el momento en que se registra `message.fate.replay.done` |
+
+El escritor de registros SENT es uno de los carriles de escritura en base de datos de `persist_streams`
+en health, como el escritor de registros de llamada.
+
+### Métricas
+
+| Métrica | Cuenta |
+| :--- | :--- |
+| `fireflo_message_fate_written_total` | Registros de estado escritos o cambiados, por `transition`: `sent` (un registro SENT nuevo), `sent_merged` (otra parte de un mensaje largo aceptada), `sent_after_return` (un proveedor tomó un mensaje después de que se devolviera su dinero) |
+| `fireflo_message_fate_mismatch_total` | Desacuerdos, etiquetados por `guard` (la comprobación existente que decidió) y `kind` (abajo) |
+
+### Líneas de log
+
+```text
+message.fate mode=shadow retentionDays=8 since=… replaying=…: SENT and RETURNED records are written and compared with the existing guards, which still decide everything
+message.fate.replay.done records=N ms=T: the SENT records the previous process left are written
+message.fate.mismatch guard=… kind=… serial=… … total=N
+```
+
+La primera línea se escribe una vez al arrancar. Con `smsg.message.fate.mode=off` dice
+`message.fate mode=off` en su lugar. Si la base de datos no tiene la tabla `message_fate` —la
+actualización se hizo sin `--migrate`— la pasarela lo dice en un aviso y no registra nada.
+
+La segunda línea sale una vez tras un arranque, cuando los registros que la ejecución anterior aún no
+había escrito están en la base de datos. `records` es cuántos había y `ms` cuánto tardó.
+
+La tercera línea se escribe como mucho una vez cada diez segundos. `serial` es el id del mensaje;
+búscalo en los registros de llamada.
+
+## Cuando el registro no coincide
+
+Un desacuerdo nunca es un error, y nunca cambia lo que pasa con un mensaje. Dice que el registro de
+estado habría respondido de otra forma, y dónde.
+
+| `kind` | Significa | ¿Esperado? |
+| :--- | :--- | :--- |
+| `would_not_refund_sent` | Se devolvió un cargo de un mensaje que, según el registro, un proveedor tomó | Solo después de que un proveedor relea su cola, o tras una caída. Busca el mensaje: si se entregó, el reembolso fue un error |
+| `would_not_refund_twice` | Se devolvió un cargo de un mensaje cuyo cargo ya se había devuelto | No |
+| `would_refund_unclaimed` | Una comprobación existente se negó a devolver el dinero, y el registro por sí solo lo habría devuelto | No |
+| `would_drop_sent_elsewhere` | Un proveedor enviaría un mensaje que otro proveedor ya tomó | Tras re-enrutar un mensaje y releerlo después |
+| `would_skip_parts` | Se tomaron algunas partes de un mensaje largo, no todas | Tras una caída en medio de un mensaje largo |
+| `fate_missing_recent` | La comprobación existente conoce el mensaje y el registro aún no: probablemente sigue esperando a escribirse | Tras un reinicio con registros aún por escribir, o mientras la base de datos va lenta. Debería volver a 0 |
+| `old_missing_recent` | Al revés: el registro conoce el mensaje y las tablas existentes aún no | Como arriba |
+| `fate_missing_old` | El mensaje se creó antes de que la pasarela empezara a guardar el registro, o antes del día más antiguo guardado | No es un desacuerdo, y queda fuera de `mismatches_1h`. Desaparece a lo largo de la retención |
+| `other` | Cualquier otra cosa | No |
+
+**Qué hacer.** Mantén la pasarela en marcha: en 0.18.4 el registro no decide nada, así que un
+desacuerdo no hace daño. Si `mismatches_1h` no se queda en 0, o ves un tipo marcado con «No» arriba,
+envía las líneas `message.fate.mismatch`, con la versión de la pasarela, a **support@fireflo.au**.
+`mismatches_1h` debería quedarse en 0 durante una semana en tu pasarela antes de que instales el
+release que deja decidir al registro.
+
+## Lo que cuesta
+
+Medido en una máquina de pruebas a 500 mensajes por segundo:
+
+- aproximadamente un **18% más de filas** escritas en la base de datos;
+- aproximadamente **300 bytes** por mensaje;
+- **ningún cambio medible** en la latencia.
+
+Los registros SENT se escriben por detrás del mensaje, en lotes, como los registros de llamada: ninguna
+sesión de proveedor espera a la base de datos por ellos. Las demás partes de un mensaje largo
+actualizan la misma fila. Las devoluciones son raras y escriben una fila cada una.
+
+## Desactivarlo
+
+Fija `smsg.message.fate.mode=off` y reinicia la pasarela. A partir de ahí no escribe ni lee nada, como
+0.18.3. La tabla se queda y se ignora. Nada más cambia, porque en 0.18.4 nada depende del registro.
+
+Volver al binario 0.18.3 tampoco necesita nada: nunca lee la tabla.
+
+## Después de la actualización
+
+`fireflo-install update --migrate` crea la tabla, vacía, con sus particiones. Nada existente se
+reescribe. Los mensajes enviados antes de la actualización no tienen fila: una comprobación que
+pregunta por uno se cuenta como `fate_missing_old`, no como desacuerdo.
+
+## Relacionado
+
+<CardGroup cols={2}>
+  <Card title="Versionado y actualización" icon="code-branch" href="/platform/project/releases#actualizar-a-0184">
+    Qué cambia 0.18.4, y qué se sabe aún de él.
+  </Card>
+  <Card title="Salud en vivo" icon="heart-pulse" href="/platform/operations/live-health">
+    El endpoint `/ops/health` y los campos que merecen una alerta.
+  </Card>
+</CardGroup>

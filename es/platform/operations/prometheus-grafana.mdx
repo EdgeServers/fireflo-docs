@@ -40,6 +40,8 @@ de como un monitor roto.
 | `fireflo_whitelist_would_reject` | Lo que el modo solo-informativo **habría** rechazado |
 | `fireflo_balance_debits_refused` | Rechazado por falta de crédito prepago |
 | `fireflo_balance_refills_attempted` / `_failed` | Reservas de bloque iniciadas, y las que no encontraron nada |
+| `fireflo_message_fate_written_total` | Desde 0.18.4. Registros de estado escritos o cambiados, por `transition`: `sent` (un registro SENT nuevo), `sent_merged` (otra parte aceptada) y `sent_after_return` (un proveedor tomó un mensaje después de que se devolviera su dinero). Ver [El registro de estado de cada mensaje](/platform/operations/message-state-record) |
+| `fireflo_message_fate_mismatch_total{guard,kind}` | Desde 0.18.4. Veces que el registro de estado no coincidió con la comprobación existente que decidió. En 0.18.4 no cambia nada; debería quedarse plano. Si sube, avisa a support@fireflo.au |
 
 Todos son gauges, leídos en el momento del scrape, así que **ninguno cuesta nada por mensaje**.
 

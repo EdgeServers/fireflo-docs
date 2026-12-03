@@ -129,9 +129,10 @@ Desde 0.18.2 una referencia nunca produce una segunda copia: un envío cuya refe
 comprobar, o cuyo primer envío sigue en curso tras 6,5 segundos, se rechaza con `UNAVAILABLE` y
 `DB_UNAVAILABLE` y un retardo de reintento de 5 segundos; reinténtelo con el mismo `client_ref`.
 
-`UNKNOWN` con `OUTCOME_UNKNOWN` también libera la referencia: desde 0.18.2 ese mensaje se rechazó, se
-reembolsó y no se enviará, así que un reintento es un mensaje nuevo. En pasarelas anteriores aún podía
-estar en camino, y solo era seguro un reintento con el mismo `client_ref`. Consulte
+`UNKNOWN` con `OUTCOME_UNKNOWN` también libera la referencia: desde 0.18.2 ese mensaje se rechazó y no
+se envía a partir de ese momento, así que un reintento es un mensaje nuevo. Desde 0.18.4 su cargo se
+devuelve en un plazo de aproximadamente un segundo a un minuto, salvo que un operador ya lo tuviera;
+entonces se entrega y sigue cobrado. En pasarelas anteriores aún podía estar en camino, y solo era seguro un reintento con el mismo `client_ref`. Consulte
 [Errores y códigos de estado](/developers/grpc/errors#outcome_unknown-rechazado-y-seguro-de-reintentar).
 
 ## `SendStream`: muchos mensajes en un solo stream

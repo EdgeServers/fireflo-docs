@@ -27,6 +27,12 @@ El coste se **recomputa en cada intento**. Un mensaje reenrutado tras un NACK va
 distinto con un coste distinto, y cada intento se cuesta por separado. Mientras que al cliente se le
 cobra **una vez**, sean cuantos sean los vendors probados.
 
+**Un mensaje reenrutado también se tarifica una vez en los registros de llamada** (desde 0.18.4).
+Cuando el primer vendor respondía tarde y el segundo vendor también aceptaba el mensaje, los dos
+registros de llamada llevaban el precio. Al cliente se le cobraba una vez, pero los ingresos leídos de
+los registros de llamada salían demasiado altos. Ahora solo la primera aceptación lleva el precio; el
+otro registro de llamada no lleva ninguno.
+
 ## La tabla de tasas
 
 Las tasas usan la gramática de enrutamiento con el importe donde el enrutamiento pone el objetivo:

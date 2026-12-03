@@ -117,10 +117,15 @@ se rechaza así; uno sin referencia, no.
 </Accordion>
 
 <Accordion title="503 OUTCOME_UNKNOWN">
-La pasarela no pudo confirmar a tiempo la entrega interna de su mensaje. Desde 0.18.2 se rechazó: el
-cargo se devuelve en el acto, no se enviará y su `client_ref` vuelve a quedar libre, así que **un
-reintento es seguro** y es un mensaje nuevo. El `messageId` de la respuesta nombra el mensaje
-rechazado.
+La pasarela no pudo confirmar a tiempo la entrega interna de su mensaje. Desde 0.18.2 se rechazó: a
+partir de ese momento no se envía y su `client_ref` vuelve a quedar libre, así que **un reintento es
+seguro** y es un mensaje nuevo. El `messageId` de la respuesta nombra el mensaje rechazado.
+
+**Desde 0.18.4 el cargo se devuelve cuando la pasarela sabe que el mensaje no se envió**: en
+aproximadamente un segundo, o aproximadamente un minuto después del rechazo cuando el mensaje nunca
+llegó al interior de la pasarela. 0.18.2 y 0.18.3 lo devolvían en el acto. Si un operador ya tenía el
+mensaje, se entrega y sigue cobrado. Reintente con el mismo `client_ref`. Un reintento con un saldo casi
+vacío puede rechazarse por falta de crédito hasta que llegue el reembolso.
 
 Antes de 0.18.2 un mensaje así aún podía enviarse y seguía cobrado, así que reinténtelo solo con el
 mismo `client_ref` cuando no pueda estar seguro de qué versión usa su proveedor.

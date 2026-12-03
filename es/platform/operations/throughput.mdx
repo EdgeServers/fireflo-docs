@@ -100,6 +100,12 @@ Una ratio de submits por mensaje por encima de 1 es el número que te dice en qu
   <Step title="Pérdida en el techo de intentos">
     `message.dropped reason=maxAttempts` es el estado final de todo lo anterior.
   </Step>
+  <Step title="Ventana en vuelo frente a capacidad de la ventana">
+    Desde 0.18.4, health muestra `window_in_flight` y `window_capacity` para cada proveedor. Con una
+    cola profunda, en vuelo al nivel de la capacidad significa que el límite son las respuestas del
+    proveedor; muy por debajo de la capacidad significa que lo son los carriles de envío. Ver
+    [Carriles de envío](/platform/connections/vendors#carriles-de-envío).
+  </Step>
 </Steps>
 
 ## Advertencias
