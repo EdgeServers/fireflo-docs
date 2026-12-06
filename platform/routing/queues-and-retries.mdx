@@ -173,7 +173,7 @@ What the check cannot see:
   be sent again. It is charged once. From 0.18.4 the vendor waits for those records: see below.
 - **After the gateway is killed** (not after a normal stop), a message the vendor had taken, but whose
   answer the gateway had not yet handled, is sent again: nothing written down says it was sent. A few
-  two-part messages can lose the call record of part 1 the same way. Both are planned for 0.18.5.
+  two-part messages can lose the call record of part 1 the same way. Both are planned for a later release.
 
 **From 0.18.4, after the gateway is killed, a vendor waits for the last run's call records.** The
 records the killed run had not yet written are in its local log and are written at the next start.

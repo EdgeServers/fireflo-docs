@@ -140,6 +140,34 @@ reivindicação seria: uma conta que outra plataforma mantém, ou qualquer conta
 `smsg.manage.claim.enabled` é `false`, não mostra nada. Uma conta cujo saldo foi gravado sem moeda não
 mostra nenhuma.
 
+### Com o que uma mensagem foi enviada
+
+A partir da 0.18.5 uma plataforma pode perguntar com o que uma mensagem foi enviada, pelo
+`messageAttributes(id, ref)` da API de plataforma (capacidade `message_attributes`). `id` é o id de
+mensagem do gateway e `ref` a referência da conta que foi cobrada. Ele lê o registro de chamada da
+mensagem e não muda nada. Funciona para qualquer mensagem, seja qual for o caminho por onde entrou: o
+cliente SMPP de um cliente, a API do gateway ou a própria plataforma.
+
+| Campo | O que diz |
+| :--- | :--- |
+| `ingress` | Como a mensagem entrou |
+| `parts` | O número de partes |
+| `coding`, `esmClass`, `registeredDelivery` | Os `data_coding`, `esm_class` e `registered_delivery` SMPP da mensagem |
+| `encoding` | Como o texto foi contado em partes: `gsm7`, `ucs2` ou `binary` |
+| `chars`, `bytes`, `payload` | Tamanho em caracteres e bytes, e se o texto viajou em `message_payload` |
+| `tlvsReceived` | Os parâmetros opcionais como chegaram do remetente |
+| `tlvs` | Os parâmetros opcionais que a mensagem levava depois de aplicados os padrões e os registros da conta |
+| `tlvsSent` | Os parâmetros opcionais entregues ao fornecedor |
+| `codingSent`, `esmClassSent`, `bytesSent` | Os mesmos três atributos como enviados ao fornecedor |
+| `operatorMessageId`, `routeRule` | O id de mensagem do fornecedor e a regra de rota que escolheu o fornecedor |
+
+- **O texto da mensagem nunca é respondido.**
+- Uma mensagem recusada na porta não tem registro de chamada, e a resposta vem vazia.
+- Uma mensagem que não está sob a `ref` de quem pergunta é recusada como não encontrada.
+- Só as tags registradas no listener são guardadas: veja
+  [Tags não listadas são descartadas](/pt/reference/smpp/tlvs#tags-não-listadas-são-descartadas).
+- Funciona sem licença, como as outras leituras de plataforma.
+
 ### Capacidades
 
 As `capabilities` do endpoint de status, e o mapa `api` em `/ops/health`, dizem o que um gateway sabe
@@ -150,6 +178,7 @@ fazer. As que a 0.18.x adicionou, cada uma sempre anunciada num gateway que a te
 | `grpc_cdr` | 0.18.0 | Uma sessão de plataforma pode fazer stream dos registros de mensagens das suas contas — veja [Operando a API gRPC](/platform/operations/grpc#registros-de-mensagens-para-uma-plataforma) |
 | `account_peek` | 0.18.0 | `peekAccount` está disponível |
 | `login_enable` | 0.18.1 | `enableLogin` e o seu gêmeo REST estão disponíveis, e desligar um login encerra as suas sessões |
+| `message_attributes` | 0.18.5 | `messageAttributes` está disponível: veja [Com o que uma mensagem foi enviada](#com-o-que-uma-mensagem-foi-enviada) |
 
 Uma plataforma que encontra uma capacidade ausente deixa o recurso de lado: o FireFlo OMNI, por
 exemplo, não desliga nenhum login num gateway sem `login_enable`.

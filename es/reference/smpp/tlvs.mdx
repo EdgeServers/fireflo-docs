@@ -71,6 +71,10 @@ Requerir un tag que no esté también registrado por tanto nunca puede satisface
 ese emparejamiento al cargar.
 </Warning>
 
+**Un tag descartado tampoco se guarda.** Desde 0.18.5 una plataforma puede leer los TLV con los que llegó
+un mensaje y los que se entregaron al proveedor ([Con qué se envió un mensaje](/es/reference/management/endpoints#con-qué-se-envió-un-mensaje)).
+Un tag que el listener descartó no está en ninguna de las dos listas.
+
 ## Dónde emerge un tag faltante
 
 | Punto | Resultado |

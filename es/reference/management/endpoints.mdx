@@ -139,6 +139,34 @@ rechazaría el propio reclamo: una cuenta que tiene otra plataforma, o cualquier
 mientras `smsg.manage.claim.enabled` es `false`, no muestra nada. Una cuenta cuyo saldo se guardó sin
 moneda no muestra ninguna.
 
+### Con qué se envió un mensaje
+
+Desde 0.18.5 una plataforma puede preguntar con qué se envió un mensaje, mediante
+`messageAttributes(id, ref)` de la API de plataforma (capacidad `message_attributes`). `id` es el id de
+mensaje de la pasarela y `ref` la referencia de la cuenta a la que se cobró. Lee el registro de llamada
+del mensaje y no cambia nada. Funciona para cualquier mensaje, sea cual sea la vía por la que entró: el
+cliente SMPP de un cliente, la API de la pasarela o la propia plataforma.
+
+| Campo | Qué dice |
+| :--- | :--- |
+| `ingress` | Cómo entró el mensaje |
+| `parts` | El número de partes |
+| `coding`, `esmClass`, `registeredDelivery` | Los `data_coding`, `esm_class` y `registered_delivery` SMPP del mensaje |
+| `encoding` | Cómo se contó el texto en partes: `gsm7`, `ucs2` o `binary` |
+| `chars`, `bytes`, `payload` | Longitud en caracteres y bytes, y si el texto viajó en `message_payload` |
+| `tlvsReceived` | Los parámetros opcionales tal como llegaron del remitente |
+| `tlvs` | Los parámetros opcionales que llevaba el mensaje tras aplicar los valores por defecto y los registros de la cuenta |
+| `tlvsSent` | Los parámetros opcionales que se entregaron al proveedor |
+| `codingSent`, `esmClassSent`, `bytesSent` | Los mismos tres atributos tal como se enviaron al proveedor |
+| `operatorMessageId`, `routeRule` | El id de mensaje del proveedor y la regla de ruta que eligió al proveedor |
+
+- **El texto del mensaje nunca se responde.**
+- Un mensaje rechazado en la puerta no tiene registro de llamada, y la respuesta está vacía.
+- Un mensaje que no está bajo la `ref` de quien pregunta se rechaza como no encontrado.
+- Solo se guardan los tags registrados en el listener: consulta
+  [Los tags no listados se descartan](/es/reference/smpp/tlvs#los-tags-no-listados-se-descartan).
+- Funciona sin licencia, como las demás lecturas de plataforma.
+
 ### Capacidades
 
 Las `capabilities` del endpoint de estado, y el mapa `api` de `/ops/health`, nombran lo que puede hacer
@@ -149,6 +177,7 @@ una pasarela. Las que añadió 0.18.x, cada una anunciada siempre en una pasarel
 | `grpc_cdr` | 0.18.0 | Una sesión de plataforma puede recibir por stream los registros de mensajes de sus cuentas; consulta [Ejecutar la API gRPC](/platform/operations/grpc#registros-de-mensajes-para-una-plataforma) |
 | `account_peek` | 0.18.0 | `peekAccount` está disponible |
 | `login_enable` | 0.18.1 | `enableLogin` y su equivalente REST están disponibles, y desactivar un login cierra sus sesiones |
+| `message_attributes` | 0.18.5 | `messageAttributes` está disponible: consulta [Con qué se envió un mensaje](#con-qué-se-envió-un-mensaje) |
 
 Una plataforma que ve que falta una capacidad deja la función en paz: FireFlo OMNI, por ejemplo, no
 desactiva ningún login en una pasarela sin `login_enable`.

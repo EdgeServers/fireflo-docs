@@ -146,6 +146,35 @@ exactement là où la revendication elle-même le serait : un compte qu'une autr
 tout compte non marqué tant que `smsg.manage.claim.enabled` vaut `false`, ne montre rien. Un compte
 dont le solde a été stocké sans devise n'en montre aucune.
 
+### Avec quoi un message a été envoyé
+
+Depuis 0.18.5, une plateforme peut demander avec quoi un message a été envoyé, par
+`messageAttributes(id, ref)` de l'API de plateforme (capacité `message_attributes`). `id` est l'id de
+message de la passerelle et `ref` la référence du compte débité. La lecture se fait dans
+l'enregistrement d'appel du message et ne change rien. Elle fonctionne pour tout message, quelle que soit
+la voie par laquelle il est entré : le client SMPP d'un client, l'API de la passerelle ou la plateforme
+elle-même.
+
+| Champ | Ce qu'il dit |
+| :--- | :--- |
+| `ingress` | Comment le message est entré |
+| `parts` | Le nombre de parties |
+| `coding`, `esmClass`, `registeredDelivery` | Les `data_coding`, `esm_class` et `registered_delivery` SMPP du message |
+| `encoding` | Comment le texte a été compté en parties : `gsm7`, `ucs2` ou `binary` |
+| `chars`, `bytes`, `payload` | Longueur en caractères et en octets, et si le texte a voyagé dans `message_payload` |
+| `tlvsReceived` | Les paramètres optionnels tels qu'ils sont arrivés de l'expéditeur |
+| `tlvs` | Les paramètres optionnels que le message portait après application des valeurs par défaut et des enregistrements du compte |
+| `tlvsSent` | Les paramètres optionnels remis au fournisseur |
+| `codingSent`, `esmClassSent`, `bytesSent` | Les trois mêmes attributs tels qu'envoyés au fournisseur |
+| `operatorMessageId`, `routeRule` | L'id de message du fournisseur et la règle de route qui a choisi le fournisseur |
+
+- **Le texte du message n'est jamais renvoyé.**
+- Un message refusé à la porte n'a pas d'enregistrement d'appel, et la réponse est vide.
+- Un message qui n'est pas sous la `ref` de l'appelant est refusé comme introuvable.
+- Seuls les tags enregistrés sur le listener sont conservés : voir
+  [Les tags non listés sont jetés](/fr/reference/smpp/tlvs#les-tags-non-listés-sont-jetés).
+- Elle fonctionne sans licence, comme les autres lectures de plateforme.
+
 ### Capacités
 
 Les `capabilities` de l'endpoint de statut, et la table `api` de `/ops/health`, nomment ce qu'une
@@ -157,6 +186,7 @@ possède :
 | `grpc_cdr` | 0.18.0 | Une session de plateforme peut suivre en flux les enregistrements de messages de ses comptes — voir [Faire tourner l'API gRPC](/platform/operations/grpc#enregistrements-de-messages-pour-une-plateforme) |
 | `account_peek` | 0.18.0 | `peekAccount` est disponible |
 | `login_enable` | 0.18.1 | `enableLogin` et son jumeau REST sont disponibles, et désactiver un login met fin à ses sessions |
+| `message_attributes` | 0.18.5 | `messageAttributes` est disponible : voir [Avec quoi un message a été envoyé](#avec-quoi-un-message-a-été-envoyé) |
 
 Une plateforme qui constate qu'une capacité manque laisse la fonction de côté : FireFlo OMNI, par
 exemple, ne désactive aucun login sur une passerelle sans `login_enable`.

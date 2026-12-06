@@ -71,6 +71,10 @@ Requiring a tag that is not also registered can therefore never be satisfied —
 that pairing at load.
 </Warning>
 
+**A discarded tag is not recorded either.** From 0.18.5 a platform can read the TLVs a message arrived
+with and those the vendor was given ([What a message was sent with](/reference/management/endpoints#what-a-message-was-sent-with)).
+A tag the listener discarded is in neither list.
+
 ## Where a missing tag surfaces
 
 | Point | Result |

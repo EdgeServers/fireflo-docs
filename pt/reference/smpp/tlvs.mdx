@@ -74,6 +74,10 @@ filtrado. Exigir uma tag que não está também registrada portanto nunca pode s
 gateway avisa sobre esse par no load.
 </Warning>
 
+**Uma tag descartada também não é guardada.** A partir da 0.18.5 uma plataforma pode ler os TLVs com que
+uma mensagem chegou e os que foram entregues ao fornecedor ([Com o que uma mensagem foi enviada](/pt/reference/management/endpoints#com-o-que-uma-mensagem-foi-enviada)).
+Uma tag que o listener descartou não está em nenhuma das duas listas.
+
 ## Onde uma tag ausente aparece
 
 | Ponto | Resultado |

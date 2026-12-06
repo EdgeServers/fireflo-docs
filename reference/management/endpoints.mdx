@@ -158,6 +158,34 @@ never a password or key — and its tags. It is refused exactly where the claim 
 account another platform holds, or any unmarked account while `smsg.manage.claim.enabled` is `false`,
 shows nothing. An account whose balance was stored without a currency shows none.
 
+### What a message was sent with
+
+From 0.18.5 a platform can ask what one message was sent with, through the platform API's
+`messageAttributes(id, ref)` (capability `message_attributes`). `id` is the gateway's message id and
+`ref` the reference of the account that was charged. It reads the message's call record and changes
+nothing. It works for every message, whichever way it came in: a customer's SMPP client, the gateway's API
+or the platform itself.
+
+| Field | What it says |
+| :--- | :--- |
+| `ingress` | How the message came in |
+| `parts` | The number of parts |
+| `coding`, `esmClass`, `registeredDelivery` | The SMPP `data_coding`, `esm_class` and `registered_delivery` of the message |
+| `encoding` | How the text was counted into parts: `gsm7`, `ucs2` or `binary` |
+| `chars`, `bytes`, `payload` | Length in characters and bytes, and whether the text travelled in `message_payload` |
+| `tlvsReceived` | The optional parameters as they arrived from the sender |
+| `tlvs` | The optional parameters the message carried after the account's defaults and registrations were applied |
+| `tlvsSent` | The optional parameters the vendor was given |
+| `codingSent`, `esmClassSent`, `bytesSent` | The same three attributes as sent to the vendor |
+| `operatorMessageId`, `routeRule` | The vendor's message id and the route rule that chose the vendor |
+
+- **The message text is never answered.**
+- A message refused at the door has no call record, and the answer is empty.
+- A message that is not under the caller's `ref` is refused as not found.
+- Only tags registered on the listener are recorded — see
+  [Unlisted tags are discarded](/reference/smpp/tlvs#unlisted-tags-are-discarded).
+- It works without a licence, like the other platform reads.
+
 ### Capabilities
 
 The status endpoint's `capabilities`, and the `api` map on `/ops/health`, name what a gateway can do.
@@ -168,6 +196,7 @@ Those 0.18.x added, each always announced on a gateway that has it:
 | `grpc_cdr` | 0.18.0 | A platform session can stream its accounts' message records — see [Running the gRPC API](/platform/operations/grpc#message-records-for-a-platform) |
 | `account_peek` | 0.18.0 | `peekAccount` is available |
 | `login_enable` | 0.18.1 | `enableLogin` and its REST twin are available, and switching a login off ends its sessions |
+| `message_attributes` | 0.18.5 | `messageAttributes` is available — see [What a message was sent with](#what-a-message-was-sent-with) |
 
 A platform that finds a capability missing leaves the feature alone: FireFlo OMNI, for one, switches
 no login off on a gateway without `login_enable`.
