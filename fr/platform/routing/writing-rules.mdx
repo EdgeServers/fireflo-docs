@@ -176,7 +176,9 @@ vendor3:mcc:equals:234             # le reste du pays
 vendor1::default:
 ```
 
-Préférez `mccmnc` à `network` : le code est fixe, le nom est une étiquette. Quand le réseau est
+Préférez `mccmnc` à `network` : le code est fixe, le nom est une étiquette. Dans le panneau de
+contrôle, la condition guidée **Destination network** prend le code MCC+MNC et écrit pour vous la
+condition sur `mccmnc` (à partir du panneau de contrôle 0.19.0.1). Quand le réseau est
 inconnu, ou que la recherche est désactivée, les champs sont vides et une telle règle ne correspond pas.
 Voir [Réseaux de destination](/fr/platform/routing/networks).
 

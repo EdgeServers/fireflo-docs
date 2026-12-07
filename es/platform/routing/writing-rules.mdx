@@ -169,7 +169,9 @@ vendor3:mcc:equals:234             # el resto del país
 vendor1::default:
 ```
 
-Prefiere `mccmnc` a `network`: el código es fijo, el nombre es una etiqueta. Cuando la red no se conoce,
+Prefiere `mccmnc` a `network`: el código es fijo, el nombre es una etiqueta. En el panel de control,
+la condición guiada **Destination network** toma el código MCC+MNC y escribe por ti la condición sobre
+`mccmnc` (desde el panel de control 0.19.0.1). Cuando la red no se conoce,
 o la búsqueda está desactivada, los campos están vacíos y esa regla no coincide. Consulta
 [Redes de destino](/es/platform/routing/networks).
 

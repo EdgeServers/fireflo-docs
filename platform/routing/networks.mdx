@@ -156,8 +156,22 @@ vendor2:mccmnc:equals:23410        # one UK network to vendor2
 vendor1::default:
 ```
 
-In the control panel's rule and filter editors, **Destination network** is a guided condition, and
-`mcc`, `mnc` and `mccmnc` can be picked as fields.
+In the control panel's route rule, price rule and filter editors, **Destination network** is a guided
+condition that writes the `mccmnc` condition for you (from control panel 0.19.0.1):
+
+- **Type the network's MCC+MNC code**, five or six digits (`40410`), not its name. The code is checked
+  as you type: a name or a code of the wrong length is refused with the reason.
+- **A known code shows the network's name beside it.** The name is a label only; it is never what is
+  matched.
+- **Several networks can share one condition.** One network is matched exactly (`mccmnc:equals`);
+  several are matched with "starts with any of" (`mccmnc:startsWithAny`), so a five-digit code also
+  matches a six-digit code that begins with it. Where that matters, give each such network a rule of
+  its own.
+- **A condition on a network's name is not changed.** One saved with control panel 0.19.0.0 still
+  matches as before, opens in the condition editor and reads "Destination network name is …". To move
+  it to the code, replace it with a guided **Destination network** condition.
+
+`mcc`, `mnc` and `mccmnc` can also be picked as fields and written by hand.
 
 <Note>
 **A rule on the network matches nothing while the lookup is off**, and nothing for a number whose

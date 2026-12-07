@@ -160,8 +160,23 @@ vendor2:mccmnc:equals:23410        # uma rede britânica para vendor2
 vendor1::default:
 ```
 
-Nos editores de regras e de filtros do painel de controle, **Destination network** é uma condição
-guiada, e `mcc`, `mnc` e `mccmnc` podem ser escolhidos como campos.
+Nos editores de regras de rota, regras de preço e filtros do painel de controle, **Destination
+network** é uma condição guiada que escreve para você a condição sobre `mccmnc` (a partir do painel de
+controle 0.19.0.1):
+
+- **Digite o código MCC+MNC da rede**, de cinco ou seis dígitos (`40410`), não o nome. O código é
+  verificado enquanto você digita: um nome ou um código de tamanho errado é recusado, com o motivo.
+- **Um código conhecido mostra o nome da rede ao lado.** O nome é só um rótulo; nunca é o que é
+  comparado.
+- **Várias redes podem dividir uma condição.** Uma rede sozinha é comparada de forma exata
+  (`mccmnc:equals`); várias são comparadas com "começa com qualquer um de" (`mccmnc:startsWithAny`), de
+  modo que um código de cinco dígitos também casa com um código de seis dígitos que começa com ele.
+  Quando isso importar, dê a cada uma dessas redes uma regra própria.
+- **Uma condição sobre o nome de uma rede não é alterada.** A que foi salva com o painel de controle
+  0.19.0.0 continua casando como antes, abre no editor de condições e se lê "Destination network name
+  is …". Para passá-la ao código, substitua-a por uma condição guiada **Destination network**.
+
+`mcc`, `mnc` e `mccmnc` também podem ser escolhidos como campos e escritos à mão.
 
 <Note>
 **Uma regra sobre a rede não casa com nada enquanto a busca estiver desligada**, nem com um número cuja

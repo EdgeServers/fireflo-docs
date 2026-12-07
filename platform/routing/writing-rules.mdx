@@ -172,7 +172,9 @@ vendor3:mcc:equals:234             # the rest of the country
 vendor1::default:
 ```
 
-Prefer `mccmnc` to `network`: the code is fixed, the name is a label. When the network is not known,
+Prefer `mccmnc` to `network`: the code is fixed, the name is a label. In the control panel, the guided
+**Destination network** condition takes the MCC+MNC code and writes the `mccmnc` condition for you
+(from control panel 0.19.0.1). When the network is not known,
 or the lookup is switched off, the fields are empty and such a rule does not match. See
 [Destination networks](/platform/routing/networks).
 
