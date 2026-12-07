@@ -46,7 +46,8 @@ The load-bearing table. **Part 1 is the only per-message record of what was char
 | `in_gateway`, `vendor` | Which listener took it, which vendor carried it |
 | `operator_msg_id` | The carrier's own handle — what a customer quotes in a query |
 | `source_addr`, `dest_addr` | Kept because rating and disputes need them |
-| `mcc`, `mnc` | Country and network |
+| `mcc`, `mnc` | From 0.19.0, the mobile country and network codes of the destination. `0` on rows written before 0.19.0, empty when not known |
+| `dest_mccmnc`, `dest_network` | From 0.19.0, the destination's MCC+MNC digits as issued (`40410`) and the network's name. Empty when not known and on older rows. See [Destination networks](/platform/routing/networks) |
 | `dcs`, `msg_type` | Data coding, message class |
 
 ### The money, both sides

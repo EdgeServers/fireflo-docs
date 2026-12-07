@@ -127,6 +127,12 @@ en la base de datos, con `stalled_seconds` (0 mientras escribe). Desde 0.18.4, u
 lleva 10 segundos con el mismo lote lo muestra ahí en el acto, en lugar de solo tras el periodo del
 vigilante de atascos (`smsg.persist.stall.seconds`, 60 por defecto).
 
+## Campos añadidos en 0.19.0
+
+| Campo | Significa |
+| :--- | :--- |
+| `network_lookup` | La búsqueda de la red de destino en este nodo: `ready`, `enabled`, `version`, `countries`, `ranges`, `lookups`, `known`, `failures`, `failing` y `last_error`. Mientras `failing` sea `true`, los mensajes siguen sin red. Consulta [Redes de destino](/es/platform/routing/networks#salud) |
+
 ## En el panel de control
 
 La **píldora de salud** en la cabecera de cada página del panel lee este endpoint: un punto, una

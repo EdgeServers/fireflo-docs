@@ -160,6 +160,7 @@ cliente SMPP de um cliente, a API do gateway ou a própria plataforma.
 | `tlvsSent` | Os parâmetros opcionais entregues ao fornecedor |
 | `codingSent`, `esmClassSent`, `bytesSent` | Os mesmos três atributos como enviados ao fornecedor |
 | `operatorMessageId`, `routeRule` | O id de mensagem do fornecedor e a regra de rota que escolheu o fornecedor |
+| `mcc`, `mnc`, `mccmnc`, `network` | A partir da 0.19.0 (capacidade `message_network`), a rede do destino: veja [Redes de destino](/pt/platform/routing/networks). Vazios quando não é conhecida, e em mensagens enviadas antes da 0.19.0 |
 
 - **O texto da mensagem nunca é respondido.**
 - Uma mensagem recusada na porta não tem registro de chamada, e a resposta vem vazia.
@@ -167,6 +168,62 @@ cliente SMPP de um cliente, a API do gateway ou a própria plataforma.
 - Só as tags registradas no listener são guardadas: veja
   [Tags não listadas são descartadas](/pt/reference/smpp/tlvs#tags-não-listadas-são-descartadas).
 - Funciona sem licença, como as outras leituras de plataforma.
+
+### Preços por rede
+
+A partir da 0.19.0 (capacidade `tariff_network`) uma regra da tarifa de um cliente, escrita com
+`setTariff`, pode nomear **uma rede** em vez de faixas de números: informe `mccmnc` (5 ou 6 dígitos, por
+exemplo `"23410"`) e um `prefixes` vazio. Os dois juntos, ou um código de outro comprimento, são
+recusados com `BAD_REQUEST`. O `tariff` da conta responde `mccmnc` nessa regra. Preços de rede são
+tentados antes de qualquer outra regra do seu escopo: o preço de rede da conta, depois o preço de país,
+depois o preço padrão, e depois o mesmo nos preços padrão. Uma rede é sempre nomeada pelo código; um
+nome é só um rótulo. Só a API de plataforma aceita isso; a tarifa REST `/manage`, não.
+
+### Rotas de propriedade de uma plataforma
+
+A partir da 0.19.0 (capacidade `platform_routes`) uma plataforma mantém rotas próprias numa única tabela
+de roteamento, `platform`, alcançada por uma regra na tabela de entrada que só pega mensagens de saída.
+Uma mensagem que não casa com nada ali segue com as regras do operador. As escritas da plataforma só
+tocam as linhas que pertencem a ela; o painel de controle as mostra como **Set by the platform**,
+travadas. Veja [Redes de destino](/pt/platform/routing/networks#rotas-de-propriedade-de-uma-plataforma).
+
+| Chamada | O que faz |
+| :--- | :--- |
+| `routeTargets` | Os fornecedores e grupos de fornecedores, ligados ou não, que uma rota pode nomear. Sem listeners |
+| `platformFilters` | Os filtros nomeados ligados, com suas condições e quantas regras os usam. Somente leitura: uma plataforma nunca cria um filtro |
+| `networks(callingCode)` | As redes que têm faixas de números sob um código de país: MCC+MNC, MCC, MNC, nomes e quantas faixas |
+| `platformRoutes(ref)` | As rotas atuais da plataforma |
+| `checkPlatformRoutes(ref, routes)` | Verifica um conjunto proposto e **não salva nada** |
+| `setPlatformRoutes(ref, routes, confirmRemoved)` | Verifica de novo e então salva |
+| `checkNumber(number, product, account, ref)` | Como um número sairia agora: sua rede, o preço e a regra de preço, e o fornecedor, a tabela e a regra de rota |
+
+`routeTargets`, `platformFilters` e `networks` leem listas do gateway inteiro e não recebem `ref`.
+
+Uma linha de rota é um código de país, um `mccmnc` opcional, um produto opcional, um filtro opcional e
+um `target`. A verificação responde:
+
+| Campo | Significa |
+| :--- | :--- |
+| `ok` | Nenhuma falha, nenhuma sobreposição e nada removido |
+| `faults` | As linhas que não podem ser escritas, por posição (`Line N: …`): um alvo ou filtro desconhecido ou desligado, um código inválido, uma rede sem faixas sob aquele código de país, um produto não vendido, uma linha duplicada. Também o que bloqueia todas: nenhuma tabela `default`, uma `default` de menor custo, ou o nome `platform` já ocupado |
+| `changes` | Os números de amostra cujo alvo mudaria, antes e depois |
+| `covered` | As linhas que uma regra existente já envia para o mesmo alvo. Não são adicionadas |
+| `overlaps` | As linhas que uma regra existente envia para outro alvo, e qual vence |
+| `removed` | As rotas da plataforma que a proposta deixa de fora |
+| `unchanged` | Quantas amostras mantêm o alvo |
+
+- **`setPlatformRoutes` só escreve quando não há falha e cada rota de `removed` está listada em
+  `confirmRemoved`.** Caso contrário, não escreve nada e responde a verificação com `applied: false`,
+  o que não é um erro. Só escreve o que difere: um conjunto sem mudança não escreve nada.
+- Um conjunto vazio remove a tabela e sua regra de entrada; cada rota removida ainda precisa ser
+  confirmada.
+- É recusado com `CONFLICT` quando o gateway lê sua configuração de arquivos.
+- O gateway que recebe a chamada usa a mudança na hora; os outros nós na próxima verificação de
+  configuração.
+- **A verificação usa números de amostra**: um por linha alterada, um por código de país nos dados de
+  rede, um recibo de entrega e uma mensagem de entrada. Uma amostra não tem remetente, login nem conta,
+  então uma regra que depende deles não é vista, e uma linha com filtro é verificada como se o filtro
+  casasse.
 
 ### Capacidades
 
@@ -178,6 +235,9 @@ fazer. As que a 0.18.x adicionou, cada uma sempre anunciada num gateway que a te
 | `grpc_cdr` | 0.18.0 | Uma sessão de plataforma pode fazer stream dos registros de mensagens das suas contas — veja [Operando a API gRPC](/platform/operations/grpc#registros-de-mensagens-para-uma-plataforma) |
 | `account_peek` | 0.18.0 | `peekAccount` está disponível |
 | `login_enable` | 0.18.1 | `enableLogin` e o seu gêmeo REST estão disponíveis, e desligar um login encerra as suas sessões |
+| `message_network` | 0.19.0 | `messageAttributes` e o fluxo de registros carregam a rede do destino: veja [Redes de destino](/pt/platform/routing/networks) |
+| `tariff_network` | 0.19.0 | Uma regra de tarifa pode precificar uma rede: veja [Preços por rede](#preços-por-rede) |
+| `platform_routes` | 0.19.0 | As rotas próprias da plataforma e as chamadas em volta delas: veja [Rotas de propriedade de uma plataforma](#rotas-de-propriedade-de-uma-plataforma) |
 | `message_attributes` | 0.18.5 | `messageAttributes` está disponível: veja [Com o que uma mensagem foi enviada](#com-o-que-uma-mensagem-foi-enviada) |
 
 Uma plataforma que encontra uma capacidade ausente deixa o recurso de lado: o FireFlo OMNI, por

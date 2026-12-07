@@ -94,6 +94,10 @@ none.
 
 Column choices are kept in your browser. A link you share carries your filters, never your columns.
 
+**Network**, from 0.19.0, is the network the destination number belongs to, with a filter beside it.
+The page of one message shows its MCC, MNC and network. Messages sent before 0.19.0, and numbers whose
+network is not known, show none. See [Destination networks](/platform/routing/networks).
+
 ## Exporting
 
 **Export these results** prepares a CSV in the background, kept for seven days.
@@ -101,6 +105,8 @@ Column choices are kept in your browser. A link you share carries your filters, 
 The export deliberately **carries every column whatever you chose on screen**. Two people exporting
 the same filters must get the same file, because spreadsheets address columns by letter and a
 personal column choice would quietly change what `H` means.
+
+From 0.19.0 the file ends with two more columns, `network` and `mccmnc`.
 
 ## One message, end to end
 

@@ -104,6 +104,7 @@ se vuelve sin significado en lugar de cero.
 | `registered.tlvs.dlr` | `""` | TLVs para extraer de los acuses. |
 | `default.tlvs.submit` | `""` | Valores por defecto `tagName_tag=value`, aplicados **solo donde el mensaje no lleva valor** para ese tag. Declarar uno registra su tag. |
 | `mandatory.tlvs.submit` | `""` | Tags sin los que este proveedor no aceptará un mensaje. |
+| `network.tlv.submit` | `""` | Desde 0.19.0. Un tag (`0x1403`, o `name_0x1403`) que lleva el MCC+MNC del destino a este proveedor, como cadena terminada en NUL (`40410`). Se envía esté o no registrado el tag. No se añade nada cuando la red no se conoce, o cuando el valor del cliente para el mismo tag ya va hacia este proveedor. Se aplica en caliente. Consulta [Redes de destino](/es/platform/routing/networks#enviar-la-red-a-un-proveedor). |
 
 <Warning>
 El `mandatory.tlvs.submit` del lado del proveedor se comprueba contra lo que realmente va por el cable. Tras

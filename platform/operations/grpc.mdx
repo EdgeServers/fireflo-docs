@@ -213,6 +213,10 @@ states that arrive later follow on the same stream, each with its account. **The
 vendor cost are never sent.** The capability is `grpc_cdr`; a login session that calls it is refused
 `PERMISSION_DENIED` (`PLATFORM_ONLY`). FireFlo OMNI uses it for its gateway traffic page.
 
+From **0.19.0** each message also carries `mccmnc` and `network`, the destination's network (capability
+`message_network`). They are absent when it is not known and on messages sent before 0.19.0. See
+[Destination networks](/platform/routing/networks).
+
 **It is not a queue.** Nothing is acknowledged and nothing is kept for the stream. Each batch carries
 two cursors; the platform stores them with the records and sends them back after a break, and the
 stream starts again where it stopped. A record may come twice, never not at all. A new stream without

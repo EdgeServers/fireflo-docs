@@ -163,6 +163,23 @@ différemment. Voir [Concepts](/platform/concepts).
 Types de message pour les règles `type` : `0` texte, `10` binaire, `11` UCS-2, `14` flash, `17` push,
 `18` accusé de livraison.
 
+## Le réseau de la destination
+
+À partir de 0.19.0, un message porte le réseau de son numéro de destination : `mcc`, `mnc`, `mccmnc`
+(les deux ensemble, `40410`) et `network` (son nom). Les règles de route, les règles de prix et les
+filtres peuvent les tester :
+
+```ini
+[MESSAGE]
+vendor2:mccmnc:equals:23410        # un réseau
+vendor3:mcc:equals:234             # le reste du pays
+vendor1::default:
+```
+
+Préférez `mccmnc` à `network` : le code est fixe, le nom est une étiquette. Quand le réseau est
+inconnu, ou que la recherche est désactivée, les champs sont vides et une telle règle ne correspond pas.
+Voir [Réseaux de destination](/fr/platform/routing/networks).
+
 ## Conditions sur la cible, pas sur le message
 
 Préfixer un champ avec `target.` lit un champ du worker de destination à la place, ce qui permet à une

@@ -439,6 +439,21 @@ like* test data, because on a configuration database that is how you delete a cu
 `FIREFLO_DB_RESET=true`, refuses while the gateway is reachable, and asks you to type the database
 name.
 
+## Network data
+
+From 0.19.0. The network (MCC and MNC) lookup tables in the database. See
+[Destination networks](/platform/routing/networks).
+
+```bash
+fireflo network status                     # which data is loaded: version, when, from which file, ranges and networks
+fireflo network rebuild [ZIP]              # reload the tables from ZIP, or from the installed share/network-data.zip
+fireflo network lookup NUMBER...           # the network the tables give each number, as a gateway reads it
+```
+
+`rebuild` raises the data version; running gateways read the new data within 30 seconds, with no
+restart. A file that cannot be read changes nothing. `status` and `lookup` change nothing. All three
+refuse on a gateway without a database, which reads the data file itself.
+
 ## Checking the environment file
 
 From 0.18.4. An install's `fireflo.env` is written once, when the gateway is installed. An update never

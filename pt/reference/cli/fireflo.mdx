@@ -303,6 +303,21 @@ teste, porque num banco de configuração é assim que se apaga um cliente.
 menos que `FIREFLO_DB_RESET=true`, recusa enquanto o gateway está alcançável, e pede para você
 digitar o nome do banco.
 
+## Dados de rede
+
+A partir da 0.19.0. As tabelas de busca de rede (MCC e MNC) no banco de dados. Veja
+[Redes de destino](/pt/platform/routing/networks).
+
+```bash
+fireflo network status                     # quais dados estão carregados: versão, quando, de qual arquivo, faixas e redes
+fireflo network rebuild [ZIP]              # recarrega as tabelas a partir de ZIP, ou do share/network-data.zip instalado
+fireflo network lookup NÚMERO...           # a rede que as tabelas dão a cada número, como um gateway a lê
+```
+
+`rebuild` aumenta a versão dos dados; os gateways em execução leem os dados novos em até 30 segundos,
+sem reinício. Um arquivo que não pode ser lido não muda nada. `status` e `lookup` não mudam nada. Os três
+recusam num gateway sem banco de dados, que lê o arquivo de dados sozinho.
+
 ## Checando o arquivo de ambiente
 
 A partir da 0.18.4. O `fireflo.env` de uma instalação é escrito uma vez, quando o gateway é instalado.

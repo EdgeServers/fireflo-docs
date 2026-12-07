@@ -1,0 +1,268 @@
+---
+title: "Réseaux de destination (MCC et MNC)"
+description: "Comment la passerelle trouve le réseau de chaque numéro de destination, où ce réseau apparaît, et comment les routes, les prix et les fournisseurs peuvent s'en servir."
+---
+
+À partir de **0.19.0** (panneau de contrôle 0.19.0.0), chaque message porte le **réseau du numéro
+auquel il est destiné** : son indicatif de pays mobile (MCC), son code de réseau mobile (MNC) et le
+nom du réseau. Les règles de route, les règles de prix et les règles de coût fournisseur peuvent
+suivre le réseau, un fournisseur peut le recevoir, et une plateforme de gestion comme FireFlo OMNI peut
+tarifer un client par réseau.
+
+Rien n'est à configurer. Les données sont livrées avec la version et la recherche est active par
+défaut.
+
+## Comment le réseau est trouvé
+
+La passerelle lit la destination en chiffres internationaux (un `+` ou un `00` en tête est retiré),
+puis :
+
+1. elle trouve l'**indicatif téléphonique du pays** par lequel il commence (`91`, `44`, `61`, …) ;
+2. elle trouve la **plage de numéros la plus longue** de ce pays qui contient le numéro ;
+3. elle prend le **réseau auquel cette plage a été attribuée**, avec son MCC et son MNC.
+
+Cela se fait une seule fois, à l'arrivée du message et avant sa tarification, pour les messages reçus
+par SMPP, par l'API HTTP et par gRPC. Quatre champs du message sont remplis :
+
+| Champ | Contient | Exemple |
+| :--- | :--- | :--- |
+| `mcc` | L'indicatif de pays mobile | `404` |
+| `mnc` | Le code de réseau mobile | `10` |
+| `mccmnc` | Les chiffres du MCC et du MNC ensemble, tels qu'attribués | `40410` |
+| `network` | Le nom du réseau, tel que les données le donnent | un nom de marque |
+
+**Un message n'est jamais refusé ni ralenti parce que son réseau est inconnu.** Les champs restent
+simplement vides. Parfois seul le pays est connu (une plage pour laquelle les données ne nomment aucun
+réseau) : `mcc` est alors rempli et les trois autres restent vides.
+
+### Numéros écrits sans indicatif de pays
+
+Par défaut, seuls les numéros internationaux sont recherchés. Si vos clients envoient des numéros
+nationaux, indiquez quelle longueur appartient à quel pays avec `smsg.network.national.numbers` :
+`91:10` lit tout numéro à dix chiffres comme un numéro indien. Un `0` en tête d'un numéro national est
+admis et n'est pas compté.
+
+## Réglages
+
+Les trois sont facultatifs et s'appliquent sans redémarrage : chaque nœud de la passerelle les relit
+toutes les 30 secondes.
+
+| Clé | Portée | Défaut | Ce qu'elle fait |
+| :--- | :--- | :--- | :--- |
+| `smsg.network.lookup.enabled` | Toute la passerelle | `true` | Désactivée : rien n'est recherché, les quatre champs de réseau restent vides et une règle qui les teste ne correspond jamais. |
+| `smsg.network.data.path` | Toute la passerelle | `share/network-data.zip` | Le fichier de données. Un premier démarrage le charge dans la base de données ; une passerelle sans base de données le lit directement. Un chemin relatif est lu depuis le répertoire de la passerelle. |
+| `smsg.network.national.numbers` | Toute la passerelle | vide | Quels numéros écrits sans indicatif de pays appartiennent à quel pays, en paires `indicatif:longueur` séparées par des virgules, par exemple `91:10,61:9`. Vide : seuls les numéros internationaux sont recherchés. |
+
+Un fournisseur a un réglage de plus, `network.tlv.submit` : voir
+[Envoyer le réseau à un fournisseur](#envoyer-le-réseau-à-un-fournisseur).
+
+Dans le panneau de contrôle, les trois réglages de la passerelle se trouvent dans l'onglet
+**Networks** de la page **Gateway** (**Configuration → Gateway → Networks**), à côté des données
+qu'ils contrôlent.
+
+## Le fichier de données
+
+Chaque version livre les données de réseau sous la forme `share/network-data.zip`. `fireflo-install`
+le met en place à l'installation et à chaque mise à niveau.
+
+- **Avec une base de données**, le premier démarrage de 0.19.0 trouve les tables de recherche vides et
+  y charge le fichier, en quelques secondes. Chaque nœud lit ensuite un pays en mémoire la première fois
+  qu'un message y est envoyé.
+- **Sans base de données**, la passerelle lit le fichier directement.
+
+Une version plus récente peut livrer des données plus récentes. Une mise à niveau met le nouveau
+fichier en place mais ne recharge pas les tables : lancez `fireflo network rebuild` (ou **Rebuild**
+dans le panneau de contrôle) quand vous voulez l'utiliser.
+
+### `fireflo network`
+
+```bash
+fireflo network status                        # quelles données sont chargées : version, quand, depuis quel fichier, plages et réseaux
+fireflo network rebuild                       # recharge les tables depuis le share/network-data.zip installé
+fireflo network rebuild /chemin/vers/data.zip # ... ou depuis un autre fichier
+fireflo network lookup +919999080000 +447700900123   # le réseau que les tables donnent à chaque numéro
+```
+
+- **`status`** affiche la version des données, quand elles ont été chargées, le fichier d'origine, le
+  nombre de plages de numéros, combien d'entre elles nomment un réseau, et le nombre de réseaux.
+- **`rebuild`** remplace le contenu des tables par celui du fichier et augmente la version des
+  données. Les passerelles en marche la prennent en compte à leur prochaine vérification, dans les 30
+  secondes ; **aucun redémarrage n'est nécessaire et les messages continuent de passer.** Un fichier
+  illisible ne change rien. Les messages déjà enregistrés gardent le réseau qui leur a été donné.
+- **`lookup`** affiche, pour chaque numéro, son MCC, son MNC, son MCC+MNC et son réseau, exactement comme
+  une passerelle le lit. `(country only)` signifie que seul le pays est connu, `(not known)` que rien ne
+  l'est.
+
+`status` et `lookup` ne changent rien. Les trois travaillent sur la base de données ; ils refusent donc
+sur une passerelle qui n'en a pas (elle lit le fichier elle-même). Sur une base de données pas encore
+migrée vers 1.137.0, ils le disent et vous demandent de lancer `fireflo db migrate`.
+
+### La page Networks
+
+**Configuration → Gateway → Networks** dans le panneau de contrôle montre :
+
+- les **données utilisées** : leur version, quand elles ont été chargées et depuis quel fichier ;
+- les **pays** couverts, par indicatif, avec le nombre de plages de numéros de chacun et combien
+  d'entre elles nomment un réseau, et une zone de recherche ;
+- **Try a number** : ce que la passerelle trouverait pour un numéro. Rien n'est envoyé ;
+- **Rebuild network data**, qui fait ce que fait `fireflo network rebuild`, après vous avoir demandé
+  de confirmer ;
+- les trois réglages ci-dessus.
+
+La page lit les tables de recherche par le rôle de reporting en lecture seule du panneau. Voir
+[Mettre à niveau vers 0.19.0](/fr/platform/project/releases#mettre-à-niveau-vers-0190) si ce rôle
+porte un autre nom que `fireflo_ro`.
+
+### Santé
+
+`/ops/health` comporte une section `network_lookup` sur chaque nœud. Elle ne lit que des compteurs,
+jamais la base de données.
+
+| Champ | Signification |
+| :--- | :--- |
+| `ready` | `false` tant que la recherche n'a pas ouvert ses données sur ce nœud (ou tant qu'elle est désactivée et ne les a jamais ouvertes) |
+| `enabled` | `smsg.network.lookup.enabled` tel que ce nœud le lit |
+| `version` | La version des données dans les tables ; `0` quand le fichier est lu directement |
+| `countries`, `ranges` | Les indicatifs et les plages de numéros en mémoire maintenant. Ils augmentent à mesure que des messages partent vers de nouveaux pays |
+| `lookups`, `known` | Les recherches faites, et combien ont trouvé un réseau |
+| `failures`, `failing`, `last_error` | Les recherches auxquelles les tables n'ont pas pu répondre ; si la dernière lecture a échoué. Tant que `failing` vaut `true`, les messages continuent sans réseau |
+
+Après une mise à niveau, une `version` supérieure à `0` et `failing` absent ou à `false` indiquent que
+la recherche fonctionne.
+
+## Où le réseau apparaît
+
+- **L'enregistrement du message.** À partir de 0.19.0, l'enregistrement d'appel (`cdr_submit`) garde
+  le réseau dans `dest_mccmnc` et `dest_network`, et `mcc` et `mnc` contiennent les vrais codes. Voir
+  [Tables des enregistrements d'appel](/fr/reference/data/cdr-tables#identité-et-forme). Les messages
+  envoyés avant 0.19.0 n'ont pas de réseau.
+- **Panneau de contrôle, Messages.** Une colonne **Network** et un filtre par réseau, ainsi que le MCC,
+  le MNC et le réseau sur la page d'un message. Voir [Messages](/fr/platform/control-panel/messages#colonnes).
+- **Exports.** Un export de messages a deux colonnes de plus à la fin, `network` et `mccmnc`.
+- **API de plateforme.** `messageAttributes` répond `mcc`, `mnc`, `mccmnc` et `network` (capacité
+  `message_network`). Voir [Avec quoi un message a été envoyé](/fr/reference/management/endpoints#avec-quoi-un-message-a-été-envoyé).
+- **Flux d'enregistrements gRPC.** Chaque message du flux d'enregistrements d'une plateforme porte
+  `mccmnc` et `network`. Voir
+  [Faire tourner l'API gRPC](/fr/platform/operations/grpc#enregistrements-de-messages-pour-une-plateforme).
+
+## Router et tarifer par réseau
+
+Les règles de route, les règles de prix, les règles de coût fournisseur et les filtres nommés peuvent
+tester les quatre champs, avec les opérateurs de tout champ texte. **Testez `mccmnc` quand vous le
+pouvez** : le code est fixe, alors que le nom d'un réseau est une étiquette que les données peuvent
+écrire autrement d'une version à l'autre.
+
+| Condition | Correspond à |
+| :--- | :--- |
+| `mccmnc:equals:40410` | Un réseau |
+| `mccmnc:startsWithAny:40410,40445` | L'un des réseaux d'une liste |
+| `mcc:equals:234` | Tous les réseaux d'un pays (ici le Royaume-Uni) |
+| `mccmnc:isNull` | Les messages dont le réseau est inconnu |
+| `network:equalsIgnoreCase:<nom>` | Un réseau par son nom, tel que les données l'écrivent |
+
+Par exemple, une règle de route dans `routingTable.conf` :
+
+```ini
+[MESSAGE]
+vendor2:mccmnc:equals:23410        # un réseau britannique vers vendor2
+vendor1::default:
+```
+
+Dans les éditeurs de règles et de filtres du panneau de contrôle, **Destination network** est une
+condition guidée, et `mcc`, `mnc` et `mccmnc` peuvent être choisis comme champs.
+
+<Note>
+**Une règle sur le réseau ne correspond à rien tant que la recherche est désactivée**, ni pour un
+numéro dont le réseau est inconnu. Gardez en dessous une règle sur le pays (`to:startsWith:…`) ou une
+règle par défaut.
+</Note>
+
+Le réseau est rempli avant la tarification ; une règle de prix sur `mccmnc` tarife donc un réseau
+autrement que le reste de son pays. Le tarif d'une plateforme peut faire de même : voir
+[Plateformes](#plateformes).
+
+## Envoyer le réseau à un fournisseur
+
+`network.tlv.submit` sur un fournisseur nomme un tag TLV qui porte le MCC et le MNC vers ce
+fournisseur, par exemple `0x1403` (ou un nom avec le tag, `network_0x1403`). La valeur est faite des
+chiffres, en chaîne terminée par NUL (`40410`).
+
+| | |
+| :--- | :--- |
+| **Portée** | Ce fournisseur seulement |
+| **Défaut** | vide : rien n'est envoyé |
+| **S'applique** | À chaud, sans redémarrage |
+
+- Il est envoyé que le tag figure ou non dans le `registered.tlvs.submit` du fournisseur, et il est
+  enregistré avec ce que le fournisseur a reçu.
+- Rien n'est ajouté quand le réseau est inconnu, ou quand la valeur du client pour le même tag part
+  déjà vers ce fournisseur : **la valeur du client l'emporte.**
+
+Dans le panneau de contrôle, c'est **Send the destination network**, dans les réglages du fournisseur.
+
+## Plateformes
+
+Une plateforme de gestion comme FireFlo OMNI utilise trois autres parties de 0.19.0 par l'API de
+plateforme. Elles sont annoncées par les capacités `tariff_network` et `platform_routes` ; le réseau
+sur les enregistrements de messages par `message_network`. Les appels sont listés dans la
+[référence de gestion](/fr/reference/management/endpoints#prix-par-réseau).
+
+### Prix par réseau
+
+Une règle de prix du tarif d'un client peut nommer **un réseau par son MCC+MNC** au lieu de plages de
+numéros. Un prix réseau est essayé **avant toutes les autres règles de la même portée** ; il l'emporte
+donc sur le prix du pays. L'ordre dans lequel un prix est cherché est :
+
+1. le prix du compte pour le réseau ;
+2. le prix du compte pour le pays ;
+3. le prix par défaut du compte ;
+4. les trois mêmes dans les prix par défaut.
+
+### Routes détenues par une plateforme
+
+Une plateforme peut garder ses propres routes sur la passerelle **sans toucher à rien de ce que vous
+avez fait**.
+
+- Elles vivent dans **une seule table de routage nommée `platform`**, atteinte par **une règle de la
+  table d'entrée** qui ne prend que les **messages sortants**. Les accusés de réception et les messages
+  entrants n'y vont jamais.
+- Un message qui ne correspond à rien dans `platform` poursuit avec vos règles, exactement comme avant.
+  Aucune règle par défaut n'y est écrite.
+- **Vos règles existantes ne sont pas modifiées**, déplacées ni supprimées. L'écriture de la plateforme
+  ne touche que les lignes qui lui appartiennent.
+- Une route de plateforme nomme un pays, éventuellement un réseau, éventuellement un produit et un
+  filtre nommé que vous avez créé, et un fournisseur ou un groupe de fournisseurs comme cible.
+  Fournisseurs, groupes et filtres restent les vôtres.
+
+Dans le panneau de contrôle, la table et ses règles apparaissent comme **Set by the platform** et sont
+**verrouillées** : elles ne peuvent y être ni modifiées, ni désactivées, ni déplacées, ni supprimées.
+Une nouvelle table ne peut pas s'appeler `platform`. **Recreate default routing** garde la règle de la
+plateforme en place.
+
+**Avant d'enregistrer, la plateforme vérifie.** Elle envoie l'ensemble proposé et reçoit ce qui
+changerait, les lignes qu'une de vos règles traite déjà, ce qui chevauche une de vos règles avec une
+autre cible, et lesquelles de ses routes seraient retirées. Rien n'est écrit tant qu'un défaut subsiste
+ou qu'un retrait n'est pas confirmé, et seul ce qui diffère est écrit. Une ligne qu'une de vos règles
+envoie déjà vers la même cible n'est pas ajoutée.
+
+**Elle peut aussi vérifier un numéro** : le réseau trouvé, le prix qui s'appliquerait et la route que
+la passerelle lui donnerait maintenant.
+
+## Limites
+
+- **Le réseau est celui auquel la plage de numéros a été attribuée en premier.** Un numéro passé sur un
+  autre réseau (porté) montre son premier réseau. La recherche n'interroge aucun service extérieur.
+- **Certains pays n'ont pas de données.** Les plages des États-Unis continentaux et du Canada en font
+  partie : les messages vers ces numéros n'ont pas de réseau, et une règle sur le réseau ne leur
+  correspond pas.
+- **L'Inde a un code par opérateur, pas un par zone de licence (« circle »).**
+- **La vérification avant l'enregistrement des routes de plateforme utilise des numéros d'exemple.**
+  Elle ne voit pas les règles qui dépendent de l'expéditeur, du login ou du compte ; une ligne avec un
+  filtre est vérifiée comme si son filtre correspondait.
+
+## Voir aussi
+
+- [Écrire des règles](/fr/platform/routing/writing-rules)
+- [Comment fonctionne la tarification](/fr/platform/billing/how-pricing-works)
+- [TLV](/fr/reference/smpp/tlvs)
+- [Versions](/fr/platform/project/releases)

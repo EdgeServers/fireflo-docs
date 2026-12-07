@@ -312,6 +312,22 @@ comme cela qu'on supprime un client.
 si `FIREFLO_DB_RESET=true`, refuse tant que la passerelle est joignable, et vous demande de taper le
 nom de la base.
 
+## Données de réseau
+
+À partir de 0.19.0. Les tables de recherche de réseau (MCC et MNC) dans la base de données. Voir
+[Réseaux de destination](/fr/platform/routing/networks).
+
+```bash
+fireflo network status                     # quelles données sont chargées : version, quand, depuis quel fichier, plages et réseaux
+fireflo network rebuild [ZIP]              # recharge les tables depuis ZIP, ou depuis le share/network-data.zip installé
+fireflo network lookup NUMÉRO...           # le réseau que les tables donnent à chaque numéro, comme une passerelle le lit
+```
+
+`rebuild` augmente la version des données ; les passerelles en marche lisent les nouvelles données dans
+les 30 secondes, sans redémarrage. Un fichier illisible ne change rien. `status` et `lookup` ne changent
+rien. Les trois refusent sur une passerelle sans base de données, qui lit elle-même le fichier de
+données.
+
 ## Vérifier le fichier d'environnement
 
 À partir de 0.18.4. Le `fireflo.env` d'une installation est écrit une seule fois, quand la passerelle

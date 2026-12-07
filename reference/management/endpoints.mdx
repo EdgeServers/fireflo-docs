@@ -178,6 +178,7 @@ or the platform itself.
 | `tlvsSent` | The optional parameters the vendor was given |
 | `codingSent`, `esmClassSent`, `bytesSent` | The same three attributes as sent to the vendor |
 | `operatorMessageId`, `routeRule` | The vendor's message id and the route rule that chose the vendor |
+| `mcc`, `mnc`, `mccmnc`, `network` | From 0.19.0 (capability `message_network`), the destination's network — see [Destination networks](/platform/routing/networks). Empty when not known, and on messages sent before 0.19.0 |
 
 - **The message text is never answered.**
 - A message refused at the door has no call record, and the answer is empty.
@@ -185,6 +186,60 @@ or the platform itself.
 - Only tags registered on the listener are recorded — see
   [Unlisted tags are discarded](/reference/smpp/tlvs#unlisted-tags-are-discarded).
 - It works without a licence, like the other platform reads.
+
+### Prices by network
+
+From 0.19.0 (capability `tariff_network`) a rule in a customer's tariff, written with `setTariff`, can
+name **one network** instead of number ranges: give `mccmnc` (5 or 6 digits, for example `"23410"`)
+and an empty `prefixes`. Both together, or a code of another length, is refused `BAD_REQUEST`. The
+account's `tariff` answers `mccmnc` on such a rule. Network prices are tried before every other rule of
+their scope: the account's network price, then its country price, then its default, then the same in
+the default prices. A network is always named by its code; a name is only a label. Only the platform
+API takes it; the REST `/manage` tariff does not.
+
+### Routes a platform owns
+
+From 0.19.0 (capability `platform_routes`) a platform keeps routes of its own in one routing table,
+`platform`, reached by one rule in the entry table that takes outgoing messages only. A message that
+matches nothing there carries on with the operator's rules. The platform's writes touch only rows it
+owns; the control panel shows them as **Set by the platform**, locked. See
+[Destination networks](/platform/routing/networks#routes-a-platform-owns).
+
+| Call | What it does |
+| :--- | :--- |
+| `routeTargets` | The vendors and vendor groups, on or off, that a route can name. No listeners |
+| `platformFilters` | The named filters that are switched on, with their conditions and how many rules use them. Read-only: a platform never makes a filter |
+| `networks(callingCode)` | The networks that have number ranges under a calling code: MCC+MNC, MCC, MNC, names and how many ranges |
+| `platformRoutes(ref)` | The platform's routes now |
+| `checkPlatformRoutes(ref, routes)` | Checks a proposed set and **saves nothing** |
+| `setPlatformRoutes(ref, routes, confirmRemoved)` | Checks again, then saves |
+| `checkNumber(number, product, account, ref)` | How one number would go now: its network, the price and price rule, and the vendor, table and route rule |
+
+`routeTargets`, `platformFilters` and `networks` read gateway-wide lists and take no `ref`.
+
+A route line is a calling code, an optional `mccmnc`, an optional product, an optional filter and a
+`target`. The check answers:
+
+| Field | Means |
+| :--- | :--- |
+| `ok` | No fault, no overlap and nothing removed |
+| `faults` | Lines that cannot be written, by position (`Line N: …`): an unknown or switched-off target or filter, a bad code, a network with no range under that calling code, a product not sold, a duplicate line. Also what stops all of them: no `default` table, a least-cost `default`, or the name `platform` already taken |
+| `changes` | Sample numbers whose target would move, before and after |
+| `covered` | Lines an existing rule already sends to the same target. They are not added |
+| `overlaps` | Lines an existing rule sends to another target, and which one wins |
+| `removed` | The platform's routes that the proposal leaves out |
+| `unchanged` | How many samples keep their target |
+
+- **`setPlatformRoutes` writes only when there is no fault and every route in `removed` is listed in
+  `confirmRemoved`.** Otherwise it writes nothing and answers the check with `applied: false`, which is
+  not an error. It writes only what differs: an unchanged set writes nothing.
+- An empty set removes the table and its entry rule; each removed route must still be confirmed.
+- It is refused `CONFLICT` when the gateway reads its configuration from files.
+- The gateway that takes the call uses the change at once; other nodes at their next configuration
+  check.
+- **The check uses sample numbers**: one per changed line, one per calling code in the network data,
+  a delivery receipt and an inbound message. A sample has no sender, login or account, so a rule that
+  depends on those is not seen, and a line with a filter is checked as if its filter matched.
 
 ### Capabilities
 
@@ -196,6 +251,9 @@ Those 0.18.x added, each always announced on a gateway that has it:
 | `grpc_cdr` | 0.18.0 | A platform session can stream its accounts' message records — see [Running the gRPC API](/platform/operations/grpc#message-records-for-a-platform) |
 | `account_peek` | 0.18.0 | `peekAccount` is available |
 | `login_enable` | 0.18.1 | `enableLogin` and its REST twin are available, and switching a login off ends its sessions |
+| `message_network` | 0.19.0 | `messageAttributes` and the record feed carry the destination's network — see [Destination networks](/platform/routing/networks) |
+| `tariff_network` | 0.19.0 | A tariff rule can price one network — see [Prices by network](#prices-by-network) |
+| `platform_routes` | 0.19.0 | The platform's own routes and the calls around them — see [Routes a platform owns](#routes-a-platform-owns) |
 | `message_attributes` | 0.18.5 | `messageAttributes` is available — see [What a message was sent with](#what-a-message-was-sent-with) |
 
 A platform that finds a capability missing leaves the feature alone: FireFlo OMNI, for one, switches

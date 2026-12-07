@@ -47,7 +47,8 @@ La table porteuse. **La partie 1 est le seul enregistrement par message de ce qu
 | `in_gateway`, `vendor` | Quel listener l'a pris, quel fournisseur l'a porté |
 | `operator_msg_id` | Le handle propre de l'opérateur — ce qu'un client cite dans une requête |
 | `source_addr`, `dest_addr` | Conservés car la tarification et les litiges en ont besoin |
-| `mcc`, `mnc` | Pays et réseau |
+| `mcc`, `mnc` | À partir de 0.19.0, les codes de pays et de réseau mobiles de la destination. `0` sur les lignes écrites avant 0.19.0, vides quand ils sont inconnus |
+| `dest_mccmnc`, `dest_network` | À partir de 0.19.0, les chiffres MCC+MNC de la destination tels qu'attribués (`40410`) et le nom du réseau. Vides quand il est inconnu et sur les lignes plus anciennes. Voir [Réseaux de destination](/fr/platform/routing/networks) |
 | `dcs`, `msg_type` | Data coding, classe de message |
 
 ### L'argent, des deux côtés

@@ -160,6 +160,22 @@ strings.
 Message types for `type` rules: `0` text, `10` binary, `11` UCS-2, `14` flash, `17` push, `18` delivery
 receipt.
 
+## The destination's network
+
+From 0.19.0 a message carries the network of its destination number: `mcc`, `mnc`, `mccmnc` (the two
+together, `40410`) and `network` (its name). Route rules, price rules and filters can test them:
+
+```ini
+[MESSAGE]
+vendor2:mccmnc:equals:23410        # one network
+vendor3:mcc:equals:234             # the rest of the country
+vendor1::default:
+```
+
+Prefer `mccmnc` to `network`: the code is fixed, the name is a label. When the network is not known,
+or the lookup is switched off, the fields are empty and such a rule does not match. See
+[Destination networks](/platform/routing/networks).
+
 ## Conditions on the target, not the message
 
 Prefixing a field with `target.` reads a field of the destination worker instead, which is how a rule

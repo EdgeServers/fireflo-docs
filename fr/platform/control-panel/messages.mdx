@@ -78,6 +78,11 @@ le premier comme le second vous envoie chercher un défaut d'estampillage qui n'
 Les choix de colonnes sont conservés dans votre navigateur. Un lien que vous partagez porte vos
 filtres, jamais vos colonnes.
 
+**Network**, à partir de 0.19.0, est le réseau auquel appartient le numéro de destination, avec un
+filtre à côté. La page d'un message montre son MCC, son MNC et son réseau. Les messages envoyés avant
+0.19.0, et les numéros dont le réseau est inconnu, n'en montrent aucun. Voir
+[Réseaux de destination](/fr/platform/routing/networks).
+
 ## Exporter
 
 **Export these results** prépare un CSV en arrière-plan, conservé sept jours.
@@ -86,6 +91,8 @@ L'export **porte délibérément chaque colonne quel que soit votre choix à l'�
 exportant les mêmes filtres doivent obtenir le même fichier, parce que les tableurs adressent les
 colonnes par lettre et un choix personnel de colonnes changerait discrètement ce que `H`
 signifie.
+
+À partir de 0.19.0, le fichier se termine par deux colonnes de plus, `network` et `mccmnc`.
 
 ## Un message, de bout en bout
 

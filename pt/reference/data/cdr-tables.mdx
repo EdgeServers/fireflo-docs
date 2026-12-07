@@ -46,7 +46,8 @@ A tabela portadora. **A parte 1 é o único registro por mensagem do que foi cob
 | `in_gateway`, `vendor` | Qual listener pegou, qual fornecedor carregou |
 | `operator_msg_id` | O handle próprio da carrier. O que um cliente cita em uma consulta |
 | `source_addr`, `dest_addr` | Guardados porque rating e disputas precisam |
-| `mcc`, `mnc` | País e rede |
+| `mcc`, `mnc` | A partir da 0.19.0, os códigos de país e de rede móveis do destino. `0` nas linhas escritas antes da 0.19.0, vazios quando não conhecidos |
+| `dest_mccmnc`, `dest_network` | A partir da 0.19.0, os dígitos MCC+MNC do destino como foram atribuídos (`40410`) e o nome da rede. Vazios quando não é conhecida e nas linhas mais antigas. Veja [Redes de destino](/pt/platform/routing/networks) |
 | `dcs`, `msg_type` | Data coding, classe de mensagem |
 
 ### O dinheiro, os dois lados

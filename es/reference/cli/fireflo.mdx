@@ -300,6 +300,21 @@ como* datos de prueba, porque en una base de datos de configuración así es com
 `FIREFLO_DB_RESET=true`, rechaza mientras la pasarela es alcanzable, y te pide que escribas el nombre de la
 base de datos.
 
+## Datos de red
+
+Desde 0.19.0. Las tablas de búsqueda de red (MCC y MNC) en la base de datos. Consulta
+[Redes de destino](/es/platform/routing/networks).
+
+```bash
+fireflo network status                     # qué datos están cargados: versión, cuándo, desde qué archivo, rangos y redes
+fireflo network rebuild [ZIP]              # recarga las tablas desde ZIP, o desde el share/network-data.zip instalado
+fireflo network lookup NÚMERO...           # la red que las tablas dan a cada número, como la lee una pasarela
+```
+
+`rebuild` sube la versión de los datos; las pasarelas en marcha leen los datos nuevos en menos de 30
+segundos, sin reiniciar. Un archivo que no se puede leer no cambia nada. `status` y `lookup` no cambian
+nada. Los tres se niegan en una pasarela sin base de datos, que lee el archivo de datos por sí misma.
+
 ## Comprobar el archivo de entorno
 
 Desde 0.18.4. El `fireflo.env` de una instalación se escribe una vez, cuando se instala la pasarela.

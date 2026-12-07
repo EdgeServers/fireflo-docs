@@ -263,6 +263,8 @@ message CdrMessage {
   optional string err_code = 17;
   optional string unit_account = 18;   // the units account, when the login is a units login (0.16.0)
   bool unrated = 19;
+  optional string mccmnc = 20;         // the destination's network, MCC+MNC digits (0.19.0); absent when not known
+  optional string network = 21;        // the network's name (0.19.0)
 }
 
 // A final state reached after the message record was sent (or with it).

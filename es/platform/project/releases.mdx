@@ -25,6 +25,7 @@ El par actual es <Versions />.
 
 | Gateway | Panel de control | Fecha | De qué trataba el release |
 | :--- | :--- | :--- | :--- |
+| **0.19.0** | 0.19.0.0 | 2026-12-08 | **Cada mensaje lleva ahora la red del número al que va (su MCC y su MNC); las rutas, los precios y los costes de proveedor pueden seguir la red, y una plataforma de gestión puede tarificar a un cliente por red y tener rutas propias junto a las tuyas.** *La red:* cuando llega un mensaje, antes de tarificarlo, la pasarela encuentra la red a la que se asignó el rango de números del destino y rellena cuatro campos, `mcc`, `mnc`, `mccmnc` y `network`. Un mensaje nunca se rechaza ni se ralentiza cuando no se conoce la red. Los datos vienen con la versión como `share/network-data.zip`, se cargan solos en el primer arranque y se recargan desde un archivo más nuevo con `fireflo network rebuild` o con la página **Configuration → Gateway → Networks** del panel de control. Tres ajustes opcionales, `smsg.network.lookup.enabled` (activado), `smsg.network.data.path` y `smsg.network.national.numbers`, y un ajuste de proveedor, `network.tlv.submit`, que envía el MCC+MNC a ese proveedor en un TLV. La red aparece en Messages (una columna Network y un filtro), en las exportaciones, en `messageAttributes` de la API de plataforma y en el flujo de registros gRPC. *Precios por red:* la tarifa de una plataforma puede tarificar una red por su MCC+MNC, probada antes que el precio del país. *Rutas propiedad de una plataforma:* guardadas en una sola tabla, `platform`, solo para mensajes salientes; tus reglas no se tocan, y el panel de control muestra bloqueadas las rutas de la plataforma. Capacidades nuevas `message_network`, `tariff_network` y `platform_routes`. **Migraciones 1.137.0 y 1.138.0** (tablas y columnas nuevas, nada se reescribe): actualiza desde 0.18.5 con `--migrate`, la pasarela primero y después el panel de control; la vuelta atrás es solo el binario 0.18.5. Lee «Actualizar a 0.19.0» más abajo, y [Redes de destino](/es/platform/routing/networks). |
 | **0.18.5** | 0.18.5.0 | 2026-12-06 | **Una plataforma puede preguntar con qué se envió un mensaje: codificación, longitud, indicadores y parámetros opcionales (TLV), sea cual sea la vía por la que entró, SMPP incluido.** Una lectura nueva en la API de plataforma, `messageAttributes`, anunciada por la capacidad `message_attributes`. Responde un mensaje a partir de su registro de llamada: cómo entró, partes, `data_coding`, `esm_class`, `registered_delivery`, cómo se contó el texto, caracteres y bytes, los TLV tal como llegaron, tal como los llevaba el mensaje tras aplicar los valores por defecto y los registros de la cuenta, y tal como se entregaron al proveedor, con el id de mensaje del proveedor y la regla de ruta. El texto del mensaje nunca se responde. FireFlo OMNI 1.27.4 la usa para abrir una fila de Tráfico de la pasarela. Nada de lo existente cambia. **Sin cambios en la base de datos y sin ajustes nuevos**: actualiza desde 0.18.4 con `fireflo-install update`, la pasarela primero y después el panel de control; la vuelta atrás es solo el binario 0.18.4. Lee «Actualizar a 0.18.5» más abajo. |
 | **0.18.4** | 0.18.4.0 | 2026-12-03 | **Un registro de estado por mensaje (solo registra), carriles de envío que siguen la velocidad de un proveedor, un comando que dice qué le falta a tu `fireflo.env`, y correcciones de dinero y de envíos duplicados.** *El registro de estado:* la pasarela guarda ahora una fila por mensaje en la nueva tabla `message_fate`: SENT cuando un proveedor lo acepta, RETURNED con el motivo cuando su dinero se devuelve. En este release no decide nada: las comprobaciones existentes siguen decidiendo, el registro se compara con ellas, y cada desacuerdo se cuenta (health `message_fate`, métrica `fireflo_message_fate_mismatch_total`). Está previsto que en 0.18.5 el registro decida. Tres ajustes nuevos, todos opcionales: `smsg.message.fate.mode` (`shadow` por defecto, u `off`), `smsg.message.fate.retention.days` (8) y `smsg.persist.linger.ms.fate` (20 ms). *Carriles de envío:* un proveedor sin `threadCount` envía ahora por un carril por cada 40 msg/s de su `tps` —como mínimo 4, como máximo 64, nunca más que binds × ventana— y sigue los cambios sin reinicio. Hasta 0.18.3 tenía 4, lo que mantenía a un proveedor rápido muy por debajo de su `tps`. Un `threadCount` que hayas fijado se sigue usando. *`fireflo env check`* compara tu `fireflo.env` con lo que lee este build, y nunca imprime un valor. *Corregido:* un mensaje re-enrutado a un segundo proveedor se tarifica una vez en los registros de llamada; un envío rechazado por un traspaso dudoso (SMPP `0x14`, REST `OUTCOME_UNKNOWN`) nunca se reembolsa y se entrega a la vez: se reembolsa aproximadamente un segundo después cuando se detiene dentro de la pasarela, aproximadamente un minuto después cuando nunca llegó a ella (0.18.3 reembolsaba en el acto), y sigue cobrado cuando un proveedor ya lo tenía; tras matar la pasarela, un proveedor espera a los registros de llamada que dejó la última ejecución antes de juzgar un mensaje que relee; el registro de llamada con precio de un primer envío se escribe cuando el proveedor responde; un escritor de base de datos atascado en un lote se ve en health tras 10 segundos. El registro de estado y cuatro de las correcciones afectan al backbone Kafka. **Migración 1.136.0** (una tabla nueva, nada reescrito): actualiza desde 0.18.3 con `--migrate`, la pasarela primero y después el panel de control; el rollback es solo el binario 0.18.3. Lee «Actualizar a 0.18.4» más abajo: lista lo que aún se sabe de este release. |
 | **0.18.3** | 0.18.3.0 | 2026-12-03 | **Un proveedor que relee su cola Kafka ya no reembolsa, no expira ni reenvía los mensajes que ya envió.** Solo afecta al backbone Kafka. Cuando la posición guardada de un proveedor en Kafka se pierde o se reinicia, el proveedor relee su cola desde un punto más antiguo. Hasta 0.18.2, cada mensaje releído más antiguo que la expiración de proveedor de 24 horas se cerraba como EXPIRED, se reembolsaba y recibía un recibo EXPIRED, aunque se había enviado; cada mensaje más reciente se enviaba una segunda vez. En una pasarela de producción, el 2026-12-02, eso reembolsó 2.896.275 mensajes enviados tras un reinicio del broker. *Un mensaje releído se comprueba primero.* La pasarela consulta los registros de llamada por cada mensaje que pudo enviarse antes. Uno que este proveedor ya aceptó, que ya terminó o que ya se cerró se descarta: no se envía, no se reembolsa, sin recibo (`kafka.vendor.replay.dropped`). Cuando la base de datos no responde, esos mensajes se retienen y se vuelve a preguntar cada cinco segundos; nada se envía sin comprobar. El paso de expiración hace la misma pregunta antes de reembolsar. *Un solo mensaje sin terminar ya no retiene para siempre la posición de un proveedor ocupado:* tras `smsg.kafka.vendor.headofline.seconds` (nueva, 300 por defecto, `0` = desactivada) se registra en el log, se vuelve a poner al final de la cola del proveedor y se comprueba antes de enviarse. **Sin migración** (el esquema sigue en 1.135.0): actualiza desde 0.18.2 sin `--migrate`, la pasarela primero; el rollback es solo el binario 0.18.2. El panel de control solo cambia su versión. No hay nada que hacer; lee «Actualizar a 0.18.3» más abajo para las nuevas líneas de log. |
@@ -128,6 +129,53 @@ no coincide.
 cada release después cerró algo que el anterior expuso. Un defecto de facturación de segmentos, luego el
 emparejamiento de plantillas del que dependía, luego la gramática de placeholders, luego el trabajo de postpago, luego tres
 defectos en el camino de crédito. Los releases se agrupan cuando se está trabajando en una costura; así es como se ve.
+
+## Actualizar a 0.19.0
+
+0.19.0 trae **dos migraciones**, 1.137.0 y 1.138.0. Solo añaden; ninguna reescribe una tabla existente,
+y cada una tarda segundos:
+
+- **1.137.0** añade tres tablas que guardan los datos de red (`network_operator`, `network_prefix` y
+  `network_data_version`), dos columnas en los registros de llamada para la red del destino
+  (`dest_mccmnc` y `dest_network`), y los tres ajustes nuevos al catálogo de ajustes, con el
+  `network.tlv.submit` de los proveedores.
+- **1.138.0** añade una columna a las tablas de enrutamiento y a las reglas de ruta que marca las que
+  pertenecen a una plataforma de gestión. Las filas que hiciste tú no llevan nada en ella y se comportan
+  como antes.
+
+Desde 0.18.5, actualiza con `fireflo-install update --migrate`, la pasarela primero y después el panel
+de control. El panel de control 0.19.0.0 espera el esquema 1.138.0. La vuelta atrás es solo el binario
+0.18.5: 0.18.5 funciona sobre el esquema 1.138.0. Desde una versión anterior, lee primero las secciones
+de abajo para cada versión que te saltes.
+
+**Nada que cambiar en tus ajustes.** La búsqueda está activada por defecto, y `fireflo-install` coloca
+los datos de red, `share/network-data.zip`. El primer arranque de 0.19.0 los carga en las tablas nuevas
+en pocos segundos. Si actualizas a mano, copia `share/network-data.zip` junto a la pasarela y deja
+`share/` fuera de cualquier `rsync --delete`.
+
+**Un GRANT, solo si el rol de lectura de tu panel tiene otro nombre.** La página Networks del panel de
+control lee las tres tablas nuevas mediante su rol de informes de solo lectura. Donde ese rol se llama
+`fireflo_ro`, la migración le da permiso. Una instalación que eligió otro nombre ejecuta esto una vez,
+como propietario de las tablas:
+
+```sql
+GRANT SELECT ON network_operator, network_prefix, network_data_version TO <el rol de lectura del panel>;
+```
+
+**Compruébalo.** Después de la actualización, `fireflo network status` nombra los datos en uso, y
+`fireflo network lookup` con uno de tus propios números responde su red. El `network_lookup` de health
+muestra `ready: true`. Consulta [Redes de destino](/es/platform/routing/networks).
+
+**Qué saber.**
+
+- Los mensajes enviados antes de 0.19.0 no tienen red. `mcc` y `mnc` siguen en `0` en sus registros de
+  llamada.
+- La red es aquella a la que se asignó primero el rango de números: un número portado muestra su
+  primera red.
+- No hay datos para algunos países, entre ellos los rangos de Estados Unidos continental y de Canadá;
+  India tiene un código por operador, no uno por zona de licencia («circle»).
+- La comprobación que hace una plataforma de gestión antes de guardar sus rutas usa números de muestra y
+  no ve tus reglas que dependen del remitente, del login o de la cuenta.
 
 ## Actualizar a 0.18.5
 

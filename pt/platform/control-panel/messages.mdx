@@ -76,6 +76,10 @@ como a segunda te faz procurar por uma falha de stamping que nunca aconteceu.
 Escolhas de colunas são mantidas em seu navegador. Um link que você compartilha carrega seus
 filtros, nunca suas colunas.
 
+**Network**, a partir da 0.19.0, é a rede à qual pertence o número de destino, com um filtro ao lado.
+A página de uma mensagem mostra seu MCC, seu MNC e sua rede. Mensagens enviadas antes da 0.19.0, e
+números cuja rede não é conhecida, não mostram nenhuma. Veja [Redes de destino](/pt/platform/routing/networks).
+
 ## Exportando
 
 **Export these results** prepara um CSV em background, mantido por sete dias.
@@ -83,6 +87,8 @@ filtros, nunca suas colunas.
 O export deliberadamente **carrega toda coluna qualquer que seja sua escolha em tela**. Duas
 pessoas exportando os mesmos filtros precisam obter o mesmo arquivo, porque planilhas endereçam
 colunas por letra e uma escolha pessoal de coluna silenciosamente mudaria o que `H` significa.
+
+A partir da 0.19.0 o arquivo termina com duas colunas a mais, `network` e `mccmnc`.
 
 ## Uma mensagem, de ponta a ponta
 

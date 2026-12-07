@@ -144,6 +144,12 @@ database, with `stalled_seconds` (0 while it is writing). From 0.18.4 a lane who
 one batch for 10 seconds shows it there at once, instead of only after the stall watchdog's period
 (`smsg.persist.stall.seconds`, 60 by default).
 
+## Fields added in 0.19.0
+
+| Field | Means |
+| :--- | :--- |
+| `network_lookup` | The destination network lookup on this node: `ready`, `enabled`, `version`, `countries`, `ranges`, `lookups`, `known`, `failures`, `failing` and `last_error`. While `failing` is `true`, messages go on without a network. See [Destination networks](/platform/routing/networks#health) |
+
 ## In the control panel
 
 The **health pill** in the header of every panel page reads this endpoint: a dot, a word such as

@@ -107,6 +107,7 @@ livraison pour ce fournisseur devient insignifiant plutôt que nul.
 | `registered.tlvs.dlr` | `""` | TLVs à extraire des accusés. |
 | `default.tlvs.submit` | `""` | Défauts `tagName_tag=value`, appliqués **uniquement là où le message ne porte aucune valeur** pour ce tag. En déclarer un enregistre son tag. |
 | `mandatory.tlvs.submit` | `""` | Tags sans lesquels ce fournisseur n'acceptera pas un message. |
+| `network.tlv.submit` | `""` | À partir de 0.19.0. Un tag (`0x1403`, ou `name_0x1403`) qui porte le MCC+MNC de la destination vers ce fournisseur, en chaîne terminée par NUL (`40410`). Envoyé que le tag soit enregistré ou non. Rien n'est ajouté quand le réseau est inconnu, ou quand la valeur du client pour le même tag part déjà vers ce fournisseur. S'applique à chaud. Voir [Réseaux de destination](/fr/platform/routing/networks#envoyer-le-réseau-à-un-fournisseur). |
 
 <Warning>
 Le `mandatory.tlvs.submit` côté fournisseur est vérifié contre ce qui va réellement sur le fil —

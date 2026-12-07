@@ -221,6 +221,10 @@ fournisseur ne sont jamais envoyés.** La capacité est `grpc_cdr` ; une session
 est refusée en `PERMISSION_DENIED` (`PLATFORM_ONLY`). FireFlo OMNI l'utilise pour sa page de trafic de
 la passerelle.
 
+À partir de **0.19.0**, chaque message porte aussi `mccmnc` et `network`, le réseau de la destination
+(capacité `message_network`). Ils sont absents quand il est inconnu et sur les messages envoyés avant
+0.19.0. Voir [Réseaux de destination](/fr/platform/routing/networks).
+
 **Ce n'est pas une file.** Rien n'est acquitté et rien n'est conservé pour le flux. Chaque lot porte deux
 curseurs ; la plateforme les stocke avec les enregistrements et les renvoie après une coupure, et le flux
 reprend là où il s'était arrêté. Un enregistrement peut arriver deux fois, jamais pas du tout. Un

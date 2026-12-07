@@ -129,6 +129,12 @@ no banco de dados, com `stalled_seconds` (0 enquanto ela grava). A partir da 0.1
 writer ficou parado em um lote por 10 segundos aparece ali na hora, em vez de só depois do período do
 watchdog de travamento (`smsg.persist.stall.seconds`, 60 por padrão).
 
+## Campos adicionados na 0.19.0
+
+| Campo | Significa |
+| :--- | :--- |
+| `network_lookup` | A busca da rede de destino neste nó: `ready`, `enabled`, `version`, `countries`, `ranges`, `lookups`, `known`, `failures`, `failing` e `last_error`. Enquanto `failing` for `true`, as mensagens seguem sem rede. Veja [Redes de destino](/pt/platform/routing/networks#saúde) |
+
 ## No painel de controle
 
 A **pílula de saúde** no cabeçalho de toda página do painel lê este endpoint: um ponto, uma palavra

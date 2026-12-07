@@ -157,6 +157,21 @@ telefone compara strings.
 Tipos de mensagem para regras de `type`: `0` texto, `10` binário, `11` UCS-2, `14` flash, `17` push,
 `18` delivery receipt.
 
+## A rede do destino
+
+A partir da 0.19.0 uma mensagem carrega a rede do seu número de destino: `mcc`, `mnc`, `mccmnc` (os dois
+juntos, `40410`) e `network` (o nome). Regras de rota, regras de preço e filtros podem testá-los:
+
+```ini
+[MESSAGE]
+vendor2:mccmnc:equals:23410        # uma rede
+vendor3:mcc:equals:234             # o resto do país
+vendor1::default:
+```
+
+Prefira `mccmnc` a `network`: o código é fixo, o nome é um rótulo. Quando a rede não é conhecida, ou a
+busca está desligada, os campos ficam vazios e essa regra não casa. Veja [Redes de destino](/pt/platform/routing/networks).
+
 ## Condições no alvo, não na mensagem
 
 Prefixar um campo com `target.` lê um campo do worker de destino em vez do da mensagem, que é como uma

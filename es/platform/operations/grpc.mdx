@@ -219,6 +219,10 @@ cada uno con su cuenta. **El texto del mensaje y el coste del vendor nunca se en
 es `grpc_cdr`; una sesión de login que lo llama recibe `PERMISSION_DENIED` (`PLATFORM_ONLY`). FireFlo
 OMNI lo usa para su página de tráfico de la pasarela.
 
+Desde **0.19.0** cada mensaje lleva también `mccmnc` y `network`, la red del destino (capacidad
+`message_network`). Faltan cuando no se conoce y en los mensajes enviados antes de 0.19.0. Consulta
+[Redes de destino](/es/platform/routing/networks).
+
 **No es una cola.** Nada se confirma y nada se guarda para el stream. Cada lote lleva dos cursores; la
 plataforma los guarda con los registros y los devuelve tras una interrupción, y el stream vuelve a
 empezar donde se detuvo. Un registro puede llegar dos veces, nunca ninguna. Un stream nuevo sin

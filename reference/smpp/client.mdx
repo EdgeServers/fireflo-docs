@@ -105,6 +105,7 @@ becomes meaningless rather than zero.
 | `registered.tlvs.dlr` | `""` | TLVs to extract from receipts. |
 | `default.tlvs.submit` | `""` | `tagName_tag=value` defaults, applied **only where the message carries no value** for that tag. Declaring one registers its tag. |
 | `mandatory.tlvs.submit` | `""` | Tags this vendor will not accept a message without. |
+| `network.tlv.submit` | `""` | From 0.19.0. One tag (`0x1403`, or `name_0x1403`) that carries the destination's MCC+MNC to this vendor, as a NUL-terminated string (`40410`). Sent whether or not the tag is registered. Nothing is added when the network is not known, or when the customer's value for the same tag is already going to this vendor. Applies live. See [Destination networks](/platform/routing/networks#sending-the-network-to-a-vendor). |
 
 <Warning>
 The vendor-side `mandatory.tlvs.submit` is checked against what actually goes on the wire — after

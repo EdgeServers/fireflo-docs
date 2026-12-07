@@ -156,6 +156,23 @@ cadenas.
 Tipos de mensaje para reglas `type`: `0` texto, `10` binario, `11` UCS-2, `14` flash, `17` push, `18` acuse de
 recibo.
 
+## La red del destino
+
+Desde 0.19.0 un mensaje lleva la red de su número de destino: `mcc`, `mnc`, `mccmnc` (los dos juntos,
+`40410`) y `network` (su nombre). Las reglas de ruta, las reglas de precio y los filtros pueden
+probarlos:
+
+```ini
+[MESSAGE]
+vendor2:mccmnc:equals:23410        # una red
+vendor3:mcc:equals:234             # el resto del país
+vendor1::default:
+```
+
+Prefiere `mccmnc` a `network`: el código es fijo, el nombre es una etiqueta. Cuando la red no se conoce,
+o la búsqueda está desactivada, los campos están vacíos y esa regla no coincide. Consulta
+[Redes de destino](/es/platform/routing/networks).
+
 ## Condiciones sobre el objetivo, no sobre el mensaje
 
 Prefijar un campo con `target.` lee un campo del worker de destino en su lugar, que es como una regla

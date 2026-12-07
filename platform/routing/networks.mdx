@@ -1,0 +1,248 @@
+---
+title: "Destination networks (MCC and MNC)"
+description: "How the gateway finds the network of every destination number, where the network shows, and how routes, prices and vendors can use it."
+---
+
+From **0.19.0** (control panel 0.19.0.0) every message carries the **network of the number it goes
+to**: its mobile country code (MCC), its mobile network code (MNC) and the network's name. Route
+rules, price rules and vendor cost rules can follow the network, a vendor can be told it, and a
+managing platform such as FireFlo OMNI can price a customer by network.
+
+Nothing has to be set up. The data ships with the release and the lookup is on by default.
+
+## How the network is found
+
+The gateway reads the destination as international digits (a leading `+` or `00` is dropped), then:
+
+1. finds the **country calling code** it starts with (`91`, `44`, `61`, …);
+2. finds the **longest number range** in that country that the number falls in;
+3. takes the **network that range was issued to**, with its MCC and MNC.
+
+This happens once, as the message arrives and before it is priced, for messages that come in over
+SMPP, the HTTP API and gRPC alike. It fills four fields on the message:
+
+| Field | Holds | Example |
+| :--- | :--- | :--- |
+| `mcc` | The mobile country code | `404` |
+| `mnc` | The mobile network code | `10` |
+| `mccmnc` | The MCC and MNC digits together, as issued | `40410` |
+| `network` | The network's name, as the data gives it | a brand name |
+
+**A message is never refused or slowed because its network is not known.** The fields are simply left
+empty. Sometimes only the country is known (a range the data names no network for): then `mcc` is
+filled and the other three are empty.
+
+### Numbers written without a country code
+
+By default only international numbers are looked up. If your customers send national numbers, say
+which length belongs to which country with `smsg.network.national.numbers`: `91:10` reads every
+ten-digit number as an Indian one. One leading `0` on a national number is allowed and not counted.
+
+## Settings
+
+All three are optional and apply without a restart: each gateway node reads them every 30 seconds.
+
+| Key | Scope | Default | What it does |
+| :--- | :--- | :--- | :--- |
+| `smsg.network.lookup.enabled` | The whole gateway | `true` | Off: nothing is looked up, the four network fields stay empty, and a rule that tests them never matches. |
+| `smsg.network.data.path` | The whole gateway | `share/network-data.zip` | The data file. A first start loads it into the database; a gateway without a database reads it directly. A relative path is read from the gateway's directory. |
+| `smsg.network.national.numbers` | The whole gateway | empty | Which numbers written without a country code belong to which country, as comma-separated `countryCode:length` pairs, for example `91:10,61:9`. Empty: only international numbers are looked up. |
+
+A vendor has one more setting, `network.tlv.submit`: see [Sending the network to a vendor](#sending-the-network-to-a-vendor).
+
+In the control panel the three gateway-wide settings are on the **Networks** tab of the **Gateway**
+page (**Configuration → Gateway → Networks**), beside the data they control.
+
+## The data file
+
+Every release carries the network data as `share/network-data.zip`. `fireflo-install` puts it in
+place on install and on every update.
+
+- **With a database**, the first start of 0.19.0 finds the lookup tables empty and loads the file into
+  them, in a few seconds. Each gateway node then reads a country into memory the first time a message
+  is sent there.
+- **Without a database**, the gateway reads the file directly.
+
+A newer release may carry newer data. An update puts the new file in place but does not reload the
+tables: run `fireflo network rebuild` (or **Rebuild** in the control panel) when you want it used.
+
+### `fireflo network`
+
+```bash
+fireflo network status                        # which data is loaded: version, when, from which file, ranges and networks
+fireflo network rebuild                       # reload the tables from the installed share/network-data.zip
+fireflo network rebuild /path/to/data.zip     # ... or from another file
+fireflo network lookup +919999080000 +447700900123   # the network the tables give each number
+```
+
+- **`status`** prints the data version, when it was loaded, the file it came from, how many number
+  ranges there are, how many of them name a network, and how many networks.
+- **`rebuild`** replaces the tables with the file's contents and raises the data version. Running
+  gateways pick it up at their next check, within 30 seconds; **no restart is needed and messages keep
+  flowing.** A file that cannot be read changes nothing. Messages already recorded keep the network
+  they were given.
+- **`lookup`** prints, for each number, its MCC, MNC, MCC+MNC and network, exactly as a gateway reads
+  it. `(country only)` means only the country is known, `(not known)` that nothing is.
+
+`status` and `lookup` change nothing. All three work on the database, so they refuse on a gateway
+without one (which reads the file itself). On a database that has not yet been migrated to 1.137.0,
+they say so and ask you to run `fireflo db migrate`.
+
+### The Networks page
+
+**Configuration → Gateway → Networks** in the control panel shows:
+
+- the **data in use**: its version, when it was loaded and from which file;
+- the **countries** it covers, by calling code, with how many number ranges each has and how many of
+  them name a network, and a search box;
+- **Try a number**: what the gateway would find for a number. Nothing is sent;
+- **Rebuild network data**, which does what `fireflo network rebuild` does, after asking you to
+  confirm;
+- the three settings above.
+
+The page reads the lookup tables through the panel's read-only reporting role. See
+[Upgrading to 0.19.0](/platform/project/releases#upgrading-to-0190) if that role has a name other
+than `fireflo_ro`.
+
+### Health
+
+`/ops/health` has a `network_lookup` section on each node. It reads counters only, never the
+database.
+
+| Field | Means |
+| :--- | :--- |
+| `ready` | `false` until the lookup has opened its data on this node (or while it is switched off and has never opened) |
+| `enabled` | `smsg.network.lookup.enabled` as this node reads it |
+| `version` | The data version in the tables; `0` when the file is read directly |
+| `countries`, `ranges` | Calling codes and number ranges in memory now. They grow as messages go to new countries |
+| `lookups`, `known` | Lookups made, and how many found a network |
+| `failures`, `failing`, `last_error` | Lookups the tables could not answer; whether the last read failed. While `failing` is `true`, messages go on without a network |
+
+After an update, `version` above `0` and `failing` absent or `false` mean the lookup is working.
+
+## Where the network shows
+
+- **The message record.** From 0.19.0 the call record (`cdr_submit`) keeps the network in
+  `dest_mccmnc` and `dest_network`, and `mcc` and `mnc` hold the real codes. See
+  [Call record tables](/reference/data/cdr-tables#identity-and-shape). Messages sent before 0.19.0 have
+  no network.
+- **Control panel, Messages.** A **Network** column and a network filter, and the MCC, MNC and network
+  on the page of one message. See [Messages](/platform/control-panel/messages#columns).
+- **Exports.** A message export has two more columns at the end, `network` and `mccmnc`.
+- **Platform API.** `messageAttributes` answers `mcc`, `mnc`, `mccmnc` and `network` (capability
+  `message_network`). See [What a message was sent with](/reference/management/endpoints#what-a-message-was-sent-with).
+- **gRPC record feed.** Each message on a platform's record stream carries `mccmnc` and `network`. See
+  [Running the gRPC API](/platform/operations/grpc#message-records-for-a-platform).
+
+## Routing and pricing by network
+
+Route rules, price rules, vendor cost rules and named filters can test the four fields, with the
+operators every text field has. **Match on `mccmnc` where you can**: the code is fixed, while a
+network's name is a label that the data may spell differently from one release to the next.
+
+| Condition | Matches |
+| :--- | :--- |
+| `mccmnc:equals:40410` | One network |
+| `mccmnc:startsWithAny:40410,40445` | Any of a list of networks |
+| `mcc:equals:234` | Every network in one country (here the United Kingdom) |
+| `mccmnc:isNull` | Messages whose network is not known |
+| `network:equalsIgnoreCase:<name>` | A network by its name, as the data spells it |
+
+For example, a route rule in `routingTable.conf`:
+
+```ini
+[MESSAGE]
+vendor2:mccmnc:equals:23410        # one UK network to vendor2
+vendor1::default:
+```
+
+In the control panel's rule and filter editors, **Destination network** is a guided condition, and
+`mcc`, `mnc` and `mccmnc` can be picked as fields.
+
+<Note>
+**A rule on the network matches nothing while the lookup is off**, and nothing for a number whose
+network is not known. Keep a rule on the country (`to:startsWith:…`) or a catch-all below it.
+</Note>
+
+The network is filled before pricing, so a price rule on `mccmnc` prices a network differently from
+the rest of its country. A platform's tariff can do the same: see [Platforms](#platforms).
+
+## Sending the network to a vendor
+
+`network.tlv.submit` on a vendor names one TLV tag that carries the MCC and MNC to that vendor, for
+example `0x1403` (or a name with the tag, `network_0x1403`). The value is the digits as a
+NUL-terminated string (`40410`).
+
+| | |
+| :--- | :--- |
+| **Scope** | That vendor only |
+| **Default** | empty: nothing is sent |
+| **Applies** | Live, no restart |
+
+- It is sent whether or not the tag is listed in the vendor's `registered.tlvs.submit`, and it is
+  recorded with what the vendor was given.
+- Nothing is added when the network is not known, or when the customer's own value for the same tag is
+  already going to this vendor: **the customer's value wins.**
+
+In the control panel it is **Send the destination network**, on the vendor's settings.
+
+## Platforms
+
+A managing platform such as FireFlo OMNI uses three more parts of 0.19.0 through the platform API.
+They are announced by the capabilities `tariff_network` and `platform_routes`; the network on message
+records by `message_network`. The calls are listed in the
+[management reference](/reference/management/endpoints#prices-by-network).
+
+### Prices by network
+
+A price rule in a customer's tariff can name **one network by its MCC+MNC** instead of number ranges.
+A network price is tried **before every other rule of the same scope**, so it wins over the country
+price. The order a price is looked for in is:
+
+1. the account's price for the network;
+2. the account's price for the country;
+3. the account's default;
+4. the same three in the default prices.
+
+### Routes a platform owns
+
+A platform can keep routes of its own on the gateway **without touching anything you made**.
+
+- They live in **one routing table named `platform`**, reached by **one rule in the entry table** that
+  takes **outgoing messages only**. Receipts and inbound messages never go there.
+- A message that matches nothing in `platform` carries on with your rules, exactly as it did before.
+  No catch-all is written there.
+- **Your existing rules are not changed**, moved or deleted. The platform's write only touches rows it
+  owns.
+- A platform route names a country, optionally one network, optionally a product and a named filter
+  you made, and a vendor or vendor group as its target. Vendors, groups and filters stay yours.
+
+In the control panel the table and its rules show as **Set by the platform** and are **locked**: they
+cannot be edited, switched off, moved or deleted there. A new table cannot be named `platform`.
+**Recreate default routing** keeps the platform's rule in place.
+
+**Before saving, the platform checks.** It sends the proposed set and gets back what would change,
+which lines an existing rule of yours already handles, what overlaps one of your rules with another
+target, and which of its routes would be removed. Nothing is written while a fault remains or a
+removal is unconfirmed, and only what differs is written. A line that one of your rules already sends
+to the same target is not added.
+
+**It can also check one number**: the network found, the price that would apply and the route the
+gateway would give it now.
+
+## Limits
+
+- **The network is the one the number range was first issued to.** A number moved to another network
+  (ported) shows its first network. The lookup does not ask any outside service.
+- **Some countries have no data.** Mainland United States and Canada ranges are among them: messages
+  there carry no network, and a rule on the network does not match them.
+- **India has one code per operator, not one per circle.**
+- **The check before saving platform routes uses sample numbers.** It cannot see rules that depend on
+  the sender, the login or the account; a line with a filter is checked as if its filter matched.
+
+## Related
+
+- [Writing rules](/platform/routing/writing-rules)
+- [How pricing works](/platform/billing/how-pricing-works)
+- [TLVs](/reference/smpp/tlvs)
+- [Releases](/platform/project/releases)
