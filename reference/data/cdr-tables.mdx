@@ -157,6 +157,18 @@ returned on refusal (for a submit refused because its hand-off was unclear, from
 minute later), which is what lets revenue queries sum those columns without an
 outcome filter.
 
+Two columns say more about a refusal:
+
+| Column | Holds |
+| :--- | :--- |
+| `vendors_checked` | From 0.19.1 (schema 1.139.0). JSON, on a `vendorBacklog` or `vendorUnavailable` row only: `checked` and `refused` counts, and `vendors`, up to 16 entries, each with the vendor, its reason, state, waiting count, limit, oldest waiting age, maximum age and bind. `NULL` on every other refusal and on rows from before 0.19.1 |
+| `receipt` | What became of the receipt the refusal owed: `n/a` (refused at the door, told in the answer), `queued` (from 0.19.1: accepted, then refused by a vendor, failure receipt handed on), `sent-smpp`, `sent-webhook`, `not-requested`, `no-destination` (an API send with no `dlr-url`), `already-closed` (an earlier part closed the message), `unavailable` (no receipt service) |
+
+Up to 0.19.0 a `vendorRejected` row carried `n/a`. From 0.19.1 it carries `queued`, `not-requested`
+or `no-destination`. From 0.19.1 every `vendorRejected` message also has its `cdr_final` row: before,
+when a vendor refused several messages close together, some had none and sent no failure receipt,
+although they were refunded.
+
 ## `usage_daily`
 
 One row per account, per product, per day. **Daily rather than monthly** so any period is a `SUM` over

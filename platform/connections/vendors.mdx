@@ -104,8 +104,8 @@ measured traffic sets a new one.
 
 ## Retries, and the number that used to lie
 
-`maxRetries` bounds the **total** `submit_sm` one message may cost at this vendor — across in-worker
-retries **and** every trip back through the router.
+`maxRetries` (default `3`, shown as **Attempts per message**) bounds the **total** `submit_sm` one
+message may cost at this vendor — across in-worker retries **and** every trip back through the router.
 
 <Warning>
 It used to bound only the in-worker half, and each router hop handed out a fresh allowance. A vendor
@@ -117,6 +117,11 @@ starts a fresh budget — the bound is per vendor.
 
 `status.retry.worker` (default `20,88`) classifies which carrier statuses are worth retrying locally;
 `status.retry.router` pushes back for another route.
+
+From 0.19.1, a status in `status.retry.worker` first sends the message to **another usable vendor of
+the same vendor group**, each vendor once, and retries here only when none is left. The vendor's
+switch **Retry on another vendor of the group** (`retry.other.vendor`, default on) turns that off for
+this vendor. See [Queues and retries](/platform/routing/queues-and-retries#a-refusal-goes-round-the-vendor-group).
 
 `ESME_RSUBMITFAIL` (`0x45`) is treated as **permanent** — a lane refused with it fails on the first
 answer rather than after twenty. Carriers that mean transient overload by it are opted back in per

@@ -50,8 +50,8 @@ See [SMPP status codes](/reference/smpp/status-codes).
 
 ## What one message may cost at a vendor
 
-`maxRetries` bounds the **total** `submit_sm` one message may cost at one vendor — across in-worker
-retries **and** every trip back through the router.
+`maxRetries` (default `3`) bounds the **total** `submit_sm` one message may cost at one vendor — across
+in-worker retries **and** every trip back through the router.
 
 <Warning>
 It used to bound only the in-worker half, with each router hop handing out a fresh allowance. A value of
@@ -69,6 +69,33 @@ a filter asking for the message back, both count.
 
 `outSms.routing.retryBackoffMillis` (default `100`) is a delay on the **message**, not on the router —
 the thread parks it and carries straight on to the next one.
+
+## A refusal goes round the vendor group
+
+From 0.19.1. When a vendor answers a status listed in its `status.retry.worker` (by default `0x14`,
+queue full, and `0x58`, throttled) and the message came through a [vendor group](/platform/routing/writing-rules#vendor-groups),
+the message goes to **another usable vendor of that group** instead of back to the same one. A vendor
+that has refused the message is not given it again while another has not, so each vendor gets it
+once. When none is left, or none is usable (down, paused, unbound, over its backlog limits), the
+vendor that has it retries in place up to its own `maxRetries`, and then the message fails.
+
+| Setting | Scope | Default | What it does |
+| :--- | :--- | :--- | :--- |
+| `retry.other.vendor` | One vendor: the vendor that refuses decides | `true` | On: its retryable refusals go to another vendor of the group first. Off: they are retried on this vendor only, as up to 0.19.0 |
+| `outSms.default.retry.other.vendor` | The whole gateway | `true` | The value for every vendor that does not set its own |
+
+Both apply without a restart. In the control panel the vendor's switch is **Retry on another vendor
+of the group**.
+
+What a failed message cost is on its refused record: "Refused by 3 vendors (5 submits); the last, X,
+answered 0x00000014". With every vendor usable, a group of N vendors costs N−1 submits on the way
+round plus up to `maxRetries` at the last one. `outSms.routing.maxAttempts` remains the outer limit.
+
+Not covered, and retried in place as before: least-cost tables, long messages (the parts of one
+message stay with one vendor), copies made by a copy rule, and submits a vendor never answered.
+
+From 0.19.1 a round-robin group also keeps its rotation fair while one vendor is refusing: a message
+moved on from that vendor no longer uses up the other vendors' turns.
 
 ## Two numbers that mean messages are gone
 

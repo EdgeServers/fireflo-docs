@@ -61,7 +61,7 @@ that there were none.
 | **Too many waiting for credit; resend** | From 0.17.2 (`creditQueueFull`). 10,000 of the account's messages, or 100,000 on the gateway, were already waiting for credit. Same cause as the above, at volume |
 | **Queue full** | The router queue was at capacity and refused rather than growing the heap. Before 0.17.2, REST and gRPC sends refused for credit not confirmed in time were also counted here |
 | **Could not be queued** | Accepted by the checks, but could not be handed on — usually the broker |
-| **Vendor backlog full** | From 0.15.1. Every vendor the message could go to was past its backlog limit, and no other route was usable. Nothing charged |
+| **Vendor backlog full** | From 0.15.1. Every vendor the message could go to was past its backlog limit, and no other route was usable. Nothing charged. From 0.19.1 the row lists every vendor that was asked — see [One refusal in detail](#one-refusal-in-detail) |
 | **Vendor unavailable** | From 0.15.1. The vendor it would go to has had no bind for longer than `smsg.vendor.unbound.refuse.after.seconds`, and no other route was usable. Nothing charged |
 | **Database not answering; try again** | From 0.15.1. The database was too slow to take new messages, so new submits were refused before anything was charged. Messages already accepted carry on |
 | **Gateway stopping** | The gateway was shutting down and took no new messages. Nothing charged; a retry goes through once another node or the restarted gateway takes it |
@@ -70,7 +70,7 @@ that there were none.
 | **Reference could not be checked; resend** | From 0.18.2 (`clientRefUnchecked`). The send carried a `client_ref`, and the gateway's database did not answer whether that reference was already used, so it was refused rather than risk sending it twice. Nothing charged. REST `503` `DB_UNAVAILABLE` with `Retry-After`; the sender resends with the same reference |
 | **Same reference still being sent; resend** | From 0.18.2 (`clientRefInFlight`). A send with this `client_ref` was still being handed on when the repeat arrived, so the repeat was refused instead of sending a second copy. Nothing charged. Resending with the same reference returns the first one's message id once it is through |
 | **Never routed** | *After acceptance.* No enabled rule matched; refunded |
-| **Vendor refused it** | *After acceptance.* The carrier rejected the submit; refunded |
+| **Vendor refused it** | *After acceptance.* The carrier rejected the submit; refunded. From 0.19.1, where the message went round its vendor group first, the detail says how far: "Refused by 3 vendors (5 submits)" and the last vendor's answer |
 | **Dropped by a filter** | *After acceptance.* A routing filter stopped it; refunded |
 | **Expired waiting for its vendor** | *After acceptance.* Queued for a vendor, it waited longer than `smsg.vendor.backlog.expire.seconds` (or its own validity) and was not sent; refunded, with a failed receipt where one was asked for |
 
@@ -109,7 +109,43 @@ wrong that gets believed, so from 0.12.14 the page asks for a period instead.
 
 Ten columns by default: refused, why, vendor said, account, product, from, to, via, ingress server,
 message. The chooser adds the English reason, the refusal detail, whether it was charged and refunded,
-what the customer was told, the vendor code name, and the row and message ids.
+what the customer was told, the vendor code name, the vendors checked (from 0.19.1), and the row and
+message ids.
+
+**What the customer was told** is one of:
+
+| Shown | Means |
+| :--- | :--- |
+| **Told at submit** | Refused at the door: the answer to the submit carried the refusal, so no receipt is owed |
+| **Receipt queued** | From 0.19.1. Accepted, then refused by a vendor, and the customer asked for failure receipts: the failure receipt was handed on when the row was written. Whether it went out is on the message's own record |
+| **Receipt sent** | A receipt went back over the SMPP session's listener |
+| **Webhook sent** | The send's `dlr-url` was called |
+| **Did not ask** | The customer asked for no receipt for this outcome. Working as asked |
+| **No dlr-url set** | Sent over the API with no `dlr-url`, so there was nowhere to send a receipt |
+| **Told earlier** | An earlier part of the same long message had already closed it and sent its receipt |
+| **Could not send** | This install runs no receipt service |
+
+Up to 0.19.0 a **Vendor refused it** row read **Told at submit**, although the customer had been told
+the message was accepted. From 0.19.1 it says what the customer is owed.
+
+## One refusal in detail
+
+From control panel 0.19.1.0. Click a row, or press Enter on it, and a panel opens on the right with
+everything known about that refusal. The arrows in its header, and the up and down keys, move to the
+next and previous row without closing it.
+
+- **Why**, in a sentence, with whether it was refused at the door or after acceptance.
+- **Vendors checked**, on a *Vendor backlog full* or *Vendor unavailable* row: every vendor the
+  message could have gone to, each with its reason, how many messages it had waiting against its
+  limit, how long the oldest had waited, and whether it was bound. Up to 16 vendors are listed, with
+  the count over all of them. A refusal used to name one vendor, which read as that vendor's fault
+  when the whole group was over its limit.
+- **Attempts before it failed**, on a *Vendor refused it* row: every submit made to a vendor for this
+  message, in order, with the vendor and the status it answered.
+- **What the customer was told**, the message excerpt, and where it came in.
+
+The buttons at the foot open more refusals from the same account, the Vendors page, and the message's
+own record where it has one.
 
 The **message excerpt** — the first 160 characters — is kept **unconditionally**, unlike the body on
 a call record. A content refusal cannot be diagnosed without seeing what was sent, so this is the one

@@ -70,6 +70,7 @@ A receiver-only vendor binds successfully and sends nothing — which is why the
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `status.retry.worker` | `20,88` | Status codes that trigger a **local** retry at this vendor. |
+| `retry.other.vendor` | `true` | From 0.19.1. A status in `status.retry.worker` sends a single-part message to another usable vendor of its vendor group first, each vendor once; this vendor retries only when none is left. `false`: retried here only. The gateway-wide default is `outSms.default.retry.other.vendor`. |
 | `status.retry.router` | `""` | Status codes that push the message back to the router for another route. |
 | `status.retry.router.removeHlr` | `true` | Strip network routing info when pushing back. |
 
