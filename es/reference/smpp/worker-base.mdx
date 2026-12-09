@@ -11,7 +11,7 @@ de abajo. Consulta [Niveles de propiedades](/reference/config/paths).
 
 | Clave | Predeterminado | Descripción |
 | :--- | :--- | :--- |
-| `maxRetries` | `1` | `submit_sm` **total** que este proveedor puede recibir para un mensaje, no por paso de enrutamiento. `0` es ilimitado. |
+| `maxRetries` | `3` | `submit_sm` **total** que este proveedor puede recibir para un mensaje, no por paso de enrutamiento. `0` es ilimitado. Hasta 0.19.0 esta página y el catálogo de ajustes decían `1`; la pasarela siempre ha usado 3 donde no se fija ninguno. |
 | `tps` | `0` | Transacciones por segundo. `0` es sin medir. |
 | `threadCount` | proveedor: no fijado (la pasarela elige); cualquier otro worker: `4` | **Carriles de envío**: cuántos mensajes entrega este worker a la vez. Limita lo rápido que los mensajes llegan a los binds de un proveedor, no cuántos llevan los binds. Desde 0.18.4, cuando no está fijado en un proveedor, la pasarela usa un carril por cada 40 msg/s del `tps` del proveedor, como mínimo 4, como máximo 64, y nunca más que binds × ventana. Un número que fijes se usa tal cual. Se aplica sin reinicio. Consulta [Carriles de envío](/platform/connections/vendors#carriles-de-envío). Antes de 0.15.1 el predeterminado era `1`. |
 | `queue.honourPriorities` | `false` | Si un mensaje de mayor prioridad adelanta. |

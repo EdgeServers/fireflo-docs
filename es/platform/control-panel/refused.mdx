@@ -61,7 +61,7 @@ que no hubo ninguno.
 | **Too many waiting for credit; resend** | Desde 0.17.2 (`creditQueueFull`). Ya esperaban crédito 10 000 mensajes de la cuenta, o 100 000 en la pasarela. La misma causa que el anterior, a volumen |
 | **Queue full** | La cola del enrutador estaba a capacidad y rechazó en lugar de crecer el heap. Antes de 0.17.2, los envíos REST y gRPC rechazados por crédito no confirmado a tiempo también se contaban aquí |
 | **Could not be queued** | Aceptado por las comprobaciones, pero no se pudo entregar: normalmente el broker |
-| **Vendor backlog full** | Desde 0.15.1. Cada vendor al que podía ir el mensaje había superado su límite de backlog, y ninguna otra ruta era utilizable. Nada cobrado |
+| **Vendor backlog full** | Desde 0.15.1. Cada vendor al que podía ir el mensaje había superado su límite de backlog, y ninguna otra ruta era utilizable. Nada cobrado. Desde 0.19.1 la fila lista cada vendor al que se preguntó: véase [Un rechazo en detalle](#un-rechazo-en-detalle) |
 | **Vendor unavailable** | Desde 0.15.1. El vendor al que iría lleva sin bind más tiempo que `smsg.vendor.unbound.refuse.after.seconds`, y ninguna otra ruta era utilizable. Nada cobrado |
 | **Database not answering; try again** | Desde 0.15.1. La base de datos iba demasiado lenta para aceptar mensajes nuevos, así que los submits nuevos se rechazaron antes de cobrar nada. Los mensajes ya aceptados siguen adelante |
 | **Gateway stopping** | La pasarela se estaba apagando y no aceptó mensajes nuevos. Nada cobrado; un reintento pasa en cuanto otro nodo o la pasarela reiniciada lo toma |
@@ -70,7 +70,7 @@ que no hubo ninguno.
 | **Reference could not be checked; resend** | Desde 0.18.2 (`clientRefUnchecked`). El envío llevaba un `client_ref`, y la base de datos de la pasarela no respondió si esa referencia ya se había usado, así que se rechazó en lugar de arriesgarse a enviarlo dos veces. Nada cobrado. REST `503` `DB_UNAVAILABLE` con `Retry-After`; el remitente lo reenvía con la misma referencia |
 | **Same reference still being sent; resend** | Desde 0.18.2 (`clientRefInFlight`). Un envío con este `client_ref` aún se estaba entregando cuando llegó la repetición, así que la repetición se rechazó en lugar de enviar una segunda copia. Nada cobrado. Reenviar con la misma referencia devuelve el id de mensaje del primero en cuanto ha pasado |
 | **Never routed** | *Tras aceptación.* Ninguna regla activada coincidió; reembolsado |
-| **Vendor refused it** | *Tras aceptación.* El operador rechazó el submit; reembolsado |
+| **Vendor refused it** | *Tras aceptación.* El operador rechazó el submit; reembolsado. Desde 0.19.1, cuando el mensaje recorrió antes su grupo de vendors, el detalle dice hasta dónde llegó: "Refused by 3 vendors (5 submits)" y la respuesta del último vendor |
 | **Dropped by a filter** | *Tras aceptación.* Un filtro de enrutamiento lo detuvo; reembolsado |
 | **Expired waiting for its vendor** | *Tras aceptación.* Encolado para un vendor, esperó más de `smsg.vendor.backlog.expire.seconds` (o su propia validez) y no se envió; reembolsado, con un acuse fallido donde se pidió |
 
@@ -110,7 +110,43 @@ pide un periodo en su lugar.
 
 Diez columnas por defecto: refused, why, vendor said, account, product, from, to, via, ingress
 server, message. El selector añade el motivo en inglés, el detalle del rechazo, si se cobró y
-reembolsó, lo que se le dijo al cliente, el nombre en código del vendor y los ids de fila y mensaje.
+reembolsó, lo que se le dijo al cliente, el nombre en código del vendor, los vendors comprobados (desde
+0.19.1) y los ids de fila y mensaje.
+
+**What the customer was told** (lo que se le dijo al cliente) es uno de:
+
+| Se muestra | Significa |
+| :--- | :--- |
+| **Told at submit** | Rechazado en la puerta: la respuesta al submit llevaba el rechazo, así que no se debe ningún acuse |
+| **Receipt queued** | Desde 0.19.1. Aceptado, después rechazado por un vendor, y el cliente pidió acuses de fallo: el acuse de fallo se entregó cuando se escribió la fila. Si salió o no consta en el propio registro del mensaje |
+| **Receipt sent** | Un acuse volvió por el listener de la sesión SMPP |
+| **Webhook sent** | Se llamó al `dlr-url` del envío |
+| **Did not ask** | El cliente no pidió acuse para este resultado. Funciona como se pidió |
+| **No dlr-url set** | Enviado por la API sin `dlr-url`, así que no había adónde enviar un acuse |
+| **Told earlier** | Una parte anterior del mismo mensaje largo ya lo había cerrado y había enviado su acuse |
+| **Could not send** | Esta instalación no ejecuta ningún servicio de acuses |
+
+Hasta 0.19.0 una fila **Vendor refused it** mostraba **Told at submit**, aunque al cliente se le había
+dicho que el mensaje se aceptó. Desde 0.19.1 dice lo que se le debe al cliente.
+
+## Un rechazo en detalle
+
+Desde el panel de control 0.19.1.0. Haga clic en una fila, o pulse Enter sobre ella, y se abre un panel a
+la derecha con todo lo que se sabe de ese rechazo. Las flechas de su cabecera, y las teclas arriba y
+abajo, pasan a la fila siguiente y a la anterior sin cerrarlo.
+
+- **Why**, en una frase, con si se rechazó en la puerta o tras la aceptación.
+- **Vendors checked**, en una fila *Vendor backlog full* o *Vendor unavailable*: cada vendor al que
+  podía haber ido el mensaje, cada uno con su motivo, cuántos mensajes tenía esperando frente a su
+  límite, cuánto llevaba esperando el más antiguo, y si tenía bind. Se listan hasta 16 vendors, con el
+  recuento sobre todos ellos. Un rechazo antes nombraba un solo vendor, lo que se leía como culpa de ese
+  vendor cuando todo el grupo estaba por encima de su límite.
+- **Attempts before it failed**, en una fila *Vendor refused it*: cada submit hecho a un vendor para este
+  mensaje, en orden, con el vendor y el estado que respondió.
+- **What the customer was told**, el extracto del mensaje y por dónde entró.
+
+Los botones del pie abren más rechazos de la misma cuenta, la página Vendors y el propio registro del
+mensaje cuando lo tiene.
 
 El **extracto del mensaje** (los primeros 160 caracteres) se guarda **incondicionalmente**, a
 diferencia del cuerpo en un registro de llamada. Un rechazo de contenido no se puede diagnosticar

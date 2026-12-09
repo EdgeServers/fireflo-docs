@@ -50,7 +50,7 @@ Consulta [Códigos de estado SMPP](/reference/smpp/status-codes).
 
 ## Qué puede costar un mensaje en un proveedor
 
-`maxRetries` acota el **total** de `submit_sm` que un mensaje puede costar en un proveedor. A través de los reintentos
+`maxRetries` (predeterminado `3`) acota el **total** de `submit_sm` que un mensaje puede costar en un proveedor. A través de los reintentos
 dentro del worker **y** de cada viaje de vuelta por el router.
 
 <Warning>
@@ -69,6 +69,34 @@ un filtro pidiendo el mensaje de vuelta, ambos cuentan.
 
 `outSms.routing.retryBackoffMillis` (predeterminado `100`) es un retraso en el **mensaje**, no en el router.
 El hilo lo aparca y sigue directamente con el siguiente.
+
+## Un rechazo recorre el grupo de proveedores
+
+Desde 0.19.1. Cuando un proveedor responde un estado de su `status.retry.worker` (por defecto `0x14`,
+cola llena, y `0x58`, throttling) y el mensaje llegó a través de un [grupo de proveedores](/es/platform/routing/writing-rules#grupos-de-proveedores),
+el mensaje va a **otro proveedor utilizable de ese grupo** en lugar de volver al mismo. A un proveedor
+que ha rechazado el mensaje no se le vuelve a dar mientras quede otro que no lo haya rechazado, así que cada
+proveedor lo recibe una vez. Cuando no queda ninguno, o ninguno es utilizable (caído, en pausa, sin bind, por encima de sus límites de
+backlog), el proveedor que lo tiene reintenta en el sitio hasta su propio `maxRetries`, y después el mensaje falla.
+
+| Ajuste | Ámbito | Predeterminado | Qué hace |
+| :--- | :--- | :--- | :--- |
+| `retry.other.vendor` | Un proveedor: decide el proveedor que rechaza | `true` | Activado: sus rechazos reintentables van primero a otro proveedor del grupo. Desactivado: se reintentan solo en este proveedor, como hasta 0.19.0 |
+| `outSms.default.retry.other.vendor` | Toda la pasarela | `true` | El valor para cada proveedor que no fija el suyo |
+
+Ambos se aplican sin reinicio. En el panel de control, el interruptor del proveedor es **Retry on another vendor
+of the group**.
+
+Lo que costó un mensaje fallido está en su registro de rechazo: "Refused by 3 vendors (5 submits); the last, X,
+answered 0x00000014". Con todos los proveedores utilizables, un grupo de N proveedores cuesta N−1 submits en la
+vuelta más hasta `maxRetries` en el último. `outSms.routing.maxAttempts` sigue siendo el límite exterior.
+
+No cubiertos, y reintentados en el sitio como antes: las tablas de menor coste, los mensajes largos (las partes de un
+mensaje se quedan con un proveedor), las copias hechas por una regla de copia, y los submits que un proveedor nunca
+respondió.
+
+Desde 0.19.1 un grupo round-robin también mantiene justa su rotación mientras un proveedor está rechazando: un mensaje
+que pasa de ese proveedor a otro ya no gasta los turnos de los demás proveedores.
 
 ## Dos números que significan que los mensajes están perdidos
 

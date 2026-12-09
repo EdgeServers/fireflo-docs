@@ -69,6 +69,7 @@ reporta `bound_transmittable` separado de `bound`. Se diferem, essa é a razão.
 | Chave | Padrão | Descrição |
 | :--- | :--- | :--- |
 | `status.retry.worker` | `20,88` | Códigos de status que disparam uma retentativa **local** neste fornecedor. |
+| `retry.other.vendor` | `true` | A partir da 0.19.1. Um status em `status.retry.worker` manda uma mensagem de uma só parte primeiro para outro fornecedor utilizável do seu grupo de fornecedores, cada fornecedor uma vez; este fornecedor só retenta quando não sobra nenhum. `false`: retentada só aqui. O padrão para o gateway inteiro é `outSms.default.retry.other.vendor`. |
 | `status.retry.router` | `""` | Códigos de status que empurram a mensagem de volta para o roteador tentar outra rota. |
 | `status.retry.router.removeHlr` | `true` | Tira info de roteamento de rede ao empurrar de volta. |
 

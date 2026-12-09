@@ -90,8 +90,8 @@ qual.
 
 ## Retries, e o número que costumava mentir
 
-`maxRetries` limita o **total** de `submit_sm` que uma mensagem pode custar neste vendor —
-somando retries dentro do worker **e** toda volta pelo router.
+`maxRetries` (padrão `3`, mostrado como **Attempts per message**) limita o **total** de `submit_sm`
+que uma mensagem pode custar neste vendor — somando retries dentro do worker **e** toda volta pelo router.
 
 <Warning>
 Costumava limitar apenas a metade dentro do worker, e cada hop pelo router entregava uma nova cota.
@@ -103,6 +103,11 @@ Se você ajustou em torno do comportamento antigo, revise o valor. Failing over 
 
 `status.retry.worker` (default `20,88`) classifica quais status de operadora vale a pena retentar
 localmente; `status.retry.router` empurra de volta para outra rota.
+
+A partir da 0.19.1, um status em `status.retry.worker` primeiro manda a mensagem para **outro vendor
+utilizável do mesmo grupo de fornecedores**, cada vendor uma vez, e só retenta aqui quando não sobra
+nenhum. A chave do vendor **Retry on another vendor of the group** (`retry.other.vendor`, ligada por
+padrão) desliga isso para este vendor. Veja [Filas e retentativas](/pt/platform/routing/queues-and-retries#uma-recusa-dá-a-volta-no-grupo-de-fornecedores).
 
 `ESME_RSUBMITFAIL` (`0x45`) é tratado como **permanente** — uma lane recusada com ele falha na
 primeira resposta em vez de após vinte. Operadoras que significam overload transitório por ele são

@@ -164,6 +164,19 @@ fournisseur était celui qui refusait.
 de 0.18.4 jusqu'à environ une minute plus tard), ce qui permet aux requêtes de revenu de sommer ces colonnes sans
 filtre de résultat.
 
+Deux colonnes en disent plus sur un refus :
+
+| Colonne | Contient |
+| :--- | :--- |
+| `vendors_checked` | À partir de 0.19.1 (schéma 1.139.0). JSON, sur une ligne `vendorBacklog` ou `vendorUnavailable` seulement : les comptes `checked` et `refused`, et `vendors`, jusqu'à 16 entrées, chacune avec le fournisseur, sa raison, son état, son nombre en attente, sa limite, l'âge du plus ancien en attente, l'âge maximal et le bind. `NULL` sur tous les autres refus et sur les lignes d'avant 0.19.1 |
+| `receipt` | Ce qu'est devenu l'accusé que le refus devait : `n/a` (refusé à l'entrée, dit dans la réponse), `queued` (à partir de 0.19.1 : accepté, puis refusé par un fournisseur, accusé d'échec transmis), `sent-smpp`, `sent-webhook`, `not-requested`, `no-destination` (un envoi par l'API sans `dlr-url`), `already-closed` (une partie antérieure a clos le message), `unavailable` (aucun service d'accusés) |
+
+Jusqu'à 0.19.0, une ligne `vendorRejected` portait `n/a`. À partir de 0.19.1, elle porte `queued`,
+`not-requested` ou `no-destination`. À partir de 0.19.1, chaque message `vendorRejected` a aussi sa
+ligne `cdr_final` : avant, quand un fournisseur refusait plusieurs messages à peu de temps
+d'intervalle, certains n'en avaient pas et n'envoyaient aucun accusé d'échec, bien qu'ils aient été
+remboursés.
+
 ## `usage_daily`
 
 Une ligne par compte, par produit, par jour. **Quotidienne plutôt que mensuelle** pour que toute

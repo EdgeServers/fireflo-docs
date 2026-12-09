@@ -11,7 +11,7 @@ volta para `outSms.default.<key>` e depois para o padrão codificado abaixo. Vej
 
 | Chave | Padrão | Descrição |
 | :--- | :--- | :--- |
-| `maxRetries` | `1` | **Total** de `submit_sm` que este fornecedor pode receber por uma mensagem, não por passagem de roteamento. `0` é ilimitado. |
+| `maxRetries` | `3` | **Total** de `submit_sm` que este fornecedor pode receber por uma mensagem, não por passagem de roteamento. `0` é ilimitado. Até a 0.19.0 esta página e o catálogo de configurações diziam `1`; o gateway sempre usou 3 quando nenhum é definido. |
 | `tps` | `0` | Transações por segundo. `0` é sem contagem. |
 | `threadCount` | fornecedor: não definido (o gateway escolhe); qualquer outro worker: `4` | **Lanes de envio**: quantas mensagens este worker repassa ao mesmo tempo. Limita a velocidade com que as mensagens chegam aos binds de um fornecedor, não quantas os binds carregam. A partir da 0.18.4, quando não está definido num fornecedor, o gateway usa uma lane para cada 40 msg/s do `tps` do fornecedor, no mínimo 4, no máximo 64, e nunca mais que binds × janela. Um número que você define é usado como está. Aplicado sem reinício. Veja [Lanes de envio](/platform/connections/vendors#lanes-de-envio). Antes da 0.15.1 o padrão era `1`. |
 | `queue.honourPriorities` | `false` | Se uma mensagem de prioridade mais alta ultrapassa. |

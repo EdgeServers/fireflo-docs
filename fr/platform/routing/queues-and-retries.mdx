@@ -55,8 +55,8 @@ Voir [Codes de statut SMPP](/reference/smpp/status-codes).
 
 ## Ce qu'un message peut coûter chez un fournisseur
 
-`maxRetries` borne le **total** des `submit_sm` qu'un message peut coûter chez un fournisseur : à
-travers les tentatives internes au worker **et** chaque aller-retour par le routeur.
+`maxRetries` (défaut `3`) borne le **total** des `submit_sm` qu'un message peut coûter chez un
+fournisseur : à travers les tentatives internes au worker **et** chaque aller-retour par le routeur.
 
 <Warning>
 Auparavant, cela ne bornait que la moitié interne au worker, chaque saut du routeur distribuant un
@@ -74,6 +74,38 @@ raté et un filtre demandant le retour du message comptent tous les deux.
 
 `outSms.routing.retryBackoffMillis` (défaut `100`) est un délai sur le **message**, pas sur le routeur :
 le thread le gare et passe directement au suivant.
+
+## Un refus fait le tour du groupe de fournisseurs
+
+À partir de 0.19.1. Quand un fournisseur répond un statut listé dans son `status.retry.worker` (par
+défaut `0x14`, file pleine, et `0x58`, limité en débit) et que le message est passé par un
+[groupe de fournisseurs](/fr/platform/routing/writing-rules#groupes-de-fournisseurs), le message part
+vers **un autre fournisseur utilisable de ce groupe** au lieu de revenir au même. Un fournisseur qui a
+refusé le message ne le reçoit pas de nouveau tant qu'un autre ne l'a pas eu, si bien que chaque
+fournisseur le reçoit une fois. Quand il n'en reste aucun, ou qu'aucun n'est utilisable (hors service,
+en pause, sans bind, au-delà de ses limites de backlog), le fournisseur qui l'a le retente sur place
+jusqu'à son propre `maxRetries`, puis le message échoue.
+
+| Réglage | Portée | Défaut | Ce qu'il fait |
+| :--- | :--- | :--- | :--- |
+| `retry.other.vendor` | Un fournisseur : c'est le fournisseur qui refuse qui décide | `true` | Actif : ses refus retentables vont d'abord à un autre fournisseur du groupe. Inactif : ils sont retentés sur ce fournisseur seulement, comme jusqu'à 0.19.0 |
+| `outSms.default.retry.other.vendor` | Toute la passerelle | `true` | La valeur pour chaque fournisseur qui ne fixe pas la sienne |
+
+Les deux s'appliquent sans redémarrage. Dans le panneau de contrôle, l'interrupteur du fournisseur
+s'appelle **Retry on another vendor of the group**.
+
+Ce qu'un message en échec a coûté figure sur son enregistrement de refus : "Refused by 3 vendors (5
+submits); the last, X, answered 0x00000014". Avec chaque fournisseur utilisable, un groupe de N
+fournisseurs coûte N−1 submits pendant le tour plus jusqu'à `maxRetries` chez le dernier.
+`outSms.routing.maxAttempts` reste la limite extérieure.
+
+Non couverts, et retentés sur place comme avant : les tables de moindre coût, les messages longs (les
+parties d'un même message restent chez un seul fournisseur), les copies faites par une règle de copie,
+et les submits auxquels un fournisseur n'a jamais répondu.
+
+À partir de 0.19.1, un groupe en round-robin garde aussi une rotation équitable pendant qu'un
+fournisseur refuse : un message déplacé depuis ce fournisseur n'use plus le tour des autres
+fournisseurs.
 
 ## Deux nombres qui signifient que des messages sont perdus
 

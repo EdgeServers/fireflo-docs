@@ -92,8 +92,9 @@ badge dit lequel.
 
 ## Retentatives, et le nombre qui mentait
 
-`maxRetries` borne le **total** de `submit_sm` qu'un message peut coûter chez ce vendor — à
-travers les retentatives dans le worker **et** chaque aller-retour par le routeur.
+`maxRetries` (par défaut `3`, affiché comme **Attempts per message**) borne le **total** de
+`submit_sm` qu'un message peut coûter chez ce vendor — à travers les retentatives dans le worker **et**
+chaque aller-retour par le routeur.
 
 <Warning>
 Il ne bornait auparavant que la moitié dans le worker, et chaque saut du routeur donnait une
@@ -106,6 +107,12 @@ Si vous avez ajusté autour de l'ancien comportement, revérifiez la valeur. Bas
 
 `status.retry.worker` (par défaut `20,88`) classifie quels statuts opérateur valent la peine
 d'être retentés localement ; `status.retry.router` renvoie pour une autre route.
+
+À partir de 0.19.1, un statut de `status.retry.worker` envoie d'abord le message à **un autre vendor
+utilisable du même groupe de vendors**, chaque vendor une fois, et ne retente ici que lorsqu'il n'en reste
+aucun. L'interrupteur du vendor **Retry on another vendor of the group** (`retry.other.vendor`, actif
+par défaut) désactive cela pour ce vendor. Voir
+[Files d'attente et tentatives](/fr/platform/routing/queues-and-retries#un-refus-fait-le-tour-du-groupe-de-fournisseurs).
 
 `ESME_RSUBMITFAIL` (`0x45`) est traité comme **permanent** — une voie refusée avec échoue à la
 première réponse plutôt qu'après vingt. Les opérateurs qui signifient une surcharge transitoire

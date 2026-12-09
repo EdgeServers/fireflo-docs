@@ -69,6 +69,7 @@ Un proveedor solo-receiver hace bind con éxito y no envía nada. Por lo que el 
 | Clave | Predeterminado | Descripción |
 | :--- | :--- | :--- |
 | `status.retry.worker` | `20,88` | Códigos de estado que disparan un reintento **local** en este proveedor. |
+| `retry.other.vendor` | `true` | Desde 0.19.1. Un estado de `status.retry.worker` envía primero un mensaje de una sola parte a otro proveedor utilizable de su grupo de proveedores, cada proveedor una vez; este proveedor solo reintenta cuando no queda ninguno. `false`: se reintenta solo aquí. El valor por defecto para toda la pasarela es `outSms.default.retry.other.vendor`. |
 | `status.retry.router` | `""` | Códigos de estado que empujan el mensaje de vuelta al router para otra ruta. |
 | `status.retry.router.removeHlr` | `true` | Elimina información de enrutamiento de red al empujar de vuelta. |
 

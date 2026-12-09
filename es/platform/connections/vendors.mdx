@@ -91,8 +91,9 @@ detalle del badge indica cuál.
 
 ## Reintentos, y el número que solía mentir
 
-`maxRetries` acota el **total** de `submit_sm` que un mensaje puede costar en este vendor: entre los
-reintentos dentro del trabajador **y** cada vuelta por el enrutador.
+`maxRetries` (por defecto `3`, mostrado como **Attempts per message**) acota el **total** de `submit_sm`
+que un mensaje puede costar en este vendor: entre los reintentos dentro del trabajador **y** cada vuelta
+por el enrutador.
 
 <Warning>
 Antes acotaba solo la mitad dentro del trabajador, y cada salto del enrutador entregaba una nueva
@@ -104,6 +105,11 @@ sigue empezando un presupuesto nuevo: el límite es por vendor.
 
 `status.retry.worker` (por defecto `20,88`) clasifica qué estados de operador merecen la pena
 reintentarse localmente; `status.retry.router` empuja de vuelta para otra ruta.
+
+Desde 0.19.1, un estado de `status.retry.worker` envía primero el mensaje a **otro vendor utilizable del
+mismo grupo de vendors**, cada vendor una vez, y solo reintenta aquí cuando no queda ninguno. El
+interruptor del vendor **Retry on another vendor of the group** (`retry.other.vendor`, activado por
+defecto) lo desactiva para este vendor. Consulte [Colas y reintentos](/es/platform/routing/queues-and-retries#un-rechazo-recorre-el-grupo-de-proveedores).
 
 `ESME_RSUBMITFAIL` (`0x45`) se trata como **permanente**: un lane rechazado con él falla en la
 primera respuesta en lugar de tras veinte. Los operadores que quieren decir sobrecarga transitoria

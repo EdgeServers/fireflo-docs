@@ -25,6 +25,7 @@ El par actual es <Versions />.
 
 | Gateway | Panel de control | Fecha | De qué trataba el release |
 | :--- | :--- | :--- | :--- |
+| **0.19.1** | 0.19.1.0 | 2026-12-09 | **Por qué se rechazó un mensaje consta ahora en su registro: cada proveedor al que se preguntó y cada submit que se hizo. El rechazo reintentable de un proveedor va a otro proveedor del mismo grupo de proveedores, y cada mensaje rechazado por un proveedor recibe su acuse de fallo.** *Cada proveedor al que se preguntó:* un submit rechazado porque ningún proveedor podía aceptarlo nombraba antes a un solo proveedor, lo que se leía como culpa de ese proveedor cuando todo el grupo estaba por encima de su límite. El rechazo ya no nombra a ninguno, y su registro lista cada proveedor al que se preguntó, con su recuento en espera, su límite y su bind. *Por el grupo:* cuando un proveedor responde un estado reintentable (por defecto `0x14` y `0x58`) para un mensaje de una sola parte, el mensaje va a otro proveedor utilizable de su grupo de proveedores, cada proveedor una vez, antes de reintentarse en el sitio; el nuevo ajuste de proveedor `retry.other.vendor` (activado por defecto) lo desactiva. *Correcciones:* cuando un proveedor rechazaba varios mensajes seguidos, algunos se reembolsaban pero no enviaban acuse de fallo ni tenían registro final; ahora cada uno recibe ambos. En Kafka, el recuento en espera de un proveedor llegaba a leer hasta el doble del número real, así que un límite de backlog rechazaba a aproximadamente la mitad de la cifra fijada; ahora significa el número que fijas. Un grupo round-robin ya no favorece al proveedor que está rechazando. *Panel de control:* cada fila de Refused abre un panel lateral con los proveedores comprobados, cada submit hecho y lo que se le dijo al cliente. Dos migraciones, 1.139.0 y 1.140.0, de segundos cada una. **Lee primero [Actualizar a 0.19.1](#actualizar-a-0191)**: dos de estos cambios modifican cómo se comporta una pasarela en marcha. |
 | **0.19.0** | 0.19.0.1 | 2026-12-08 | **Cada mensaje lleva ahora la red del número al que va (su MCC y su MNC); las rutas, los precios y los costes de proveedor pueden seguir la red, y una plataforma de gestión puede tarificar a un cliente por red y tener rutas propias junto a las tuyas.** *La red:* cuando llega un mensaje, antes de tarificarlo, la pasarela encuentra la red a la que se asignó el rango de números del destino y rellena cuatro campos, `mcc`, `mnc`, `mccmnc` y `network`. Un mensaje nunca se rechaza ni se ralentiza cuando no se conoce la red. Los datos vienen con la versión como `share/network-data.zip`, se cargan solos en el primer arranque y se recargan desde un archivo más nuevo con `fireflo network rebuild` o con la página **Configuration → Gateway → Networks** del panel de control. Tres ajustes opcionales, `smsg.network.lookup.enabled` (activado), `smsg.network.data.path` y `smsg.network.national.numbers`, y un ajuste de proveedor, `network.tlv.submit`, que envía el MCC+MNC a ese proveedor en un TLV. La red aparece en Messages (una columna Network y un filtro), en las exportaciones, en `messageAttributes` de la API de plataforma y en el flujo de registros gRPC. *Precios por red:* la tarifa de una plataforma puede tarificar una red por su MCC+MNC, probada antes que el precio del país. *Rutas propiedad de una plataforma:* guardadas en una sola tabla, `platform`, solo para mensajes salientes; tus reglas no se tocan, y el panel de control muestra bloqueadas las rutas de la plataforma. Capacidades nuevas `message_network`, `tariff_network` y `platform_routes`. **Migraciones 1.137.0 y 1.138.0** (tablas y columnas nuevas, nada se reescribe): actualiza desde 0.18.5 con `--migrate`, la pasarela primero y después el panel de control; la vuelta atrás es solo el binario 0.18.5. Lee «Actualizar a 0.19.0» más abajo, y [Redes de destino](/es/platform/routing/networks). **Panel de control 0.19.0.1** (la misma pasarela, sin migración): la condición guiada «Destination network» de las reglas de ruta, las reglas de precio y los filtros toma el código MCC+MNC de la red (cinco o seis dígitos, comprobado mientras se escribe) en lugar de su nombre y escribe una condición sobre `mccmnc`; un código conocido muestra al lado el nombre de la red, solo como etiqueta. Una sola red se compara de forma exacta, varias con «empieza por cualquiera de». Las condiciones sobre el nombre de una red guardadas con 0.19.0.0 siguen funcionando y no se reescriben. |
 | **0.18.5** | 0.18.5.0 | 2026-12-06 | **Una plataforma puede preguntar con qué se envió un mensaje: codificación, longitud, indicadores y parámetros opcionales (TLV), sea cual sea la vía por la que entró, SMPP incluido.** Una lectura nueva en la API de plataforma, `messageAttributes`, anunciada por la capacidad `message_attributes`. Responde un mensaje a partir de su registro de llamada: cómo entró, partes, `data_coding`, `esm_class`, `registered_delivery`, cómo se contó el texto, caracteres y bytes, los TLV tal como llegaron, tal como los llevaba el mensaje tras aplicar los valores por defecto y los registros de la cuenta, y tal como se entregaron al proveedor, con el id de mensaje del proveedor y la regla de ruta. El texto del mensaje nunca se responde. FireFlo OMNI 1.27.4 la usa para abrir una fila de Tráfico de la pasarela. Nada de lo existente cambia. **Sin cambios en la base de datos y sin ajustes nuevos**: actualiza desde 0.18.4 con `fireflo-install update`, la pasarela primero y después el panel de control; la vuelta atrás es solo el binario 0.18.4. Lee «Actualizar a 0.18.5» más abajo. |
 | **0.18.4** | 0.18.4.0 | 2026-12-03 | **Un registro de estado por mensaje (solo registra), carriles de envío que siguen la velocidad de un proveedor, un comando que dice qué le falta a tu `fireflo.env`, y correcciones de dinero y de envíos duplicados.** *El registro de estado:* la pasarela guarda ahora una fila por mensaje en la nueva tabla `message_fate`: SENT cuando un proveedor lo acepta, RETURNED con el motivo cuando su dinero se devuelve. En este release no decide nada: las comprobaciones existentes siguen decidiendo, el registro se compara con ellas, y cada desacuerdo se cuenta (health `message_fate`, métrica `fireflo_message_fate_mismatch_total`). Está previsto que en 0.18.5 el registro decida. Tres ajustes nuevos, todos opcionales: `smsg.message.fate.mode` (`shadow` por defecto, u `off`), `smsg.message.fate.retention.days` (8) y `smsg.persist.linger.ms.fate` (20 ms). *Carriles de envío:* un proveedor sin `threadCount` envía ahora por un carril por cada 40 msg/s de su `tps` —como mínimo 4, como máximo 64, nunca más que binds × ventana— y sigue los cambios sin reinicio. Hasta 0.18.3 tenía 4, lo que mantenía a un proveedor rápido muy por debajo de su `tps`. Un `threadCount` que hayas fijado se sigue usando. *`fireflo env check`* compara tu `fireflo.env` con lo que lee este build, y nunca imprime un valor. *Corregido:* un mensaje re-enrutado a un segundo proveedor se tarifica una vez en los registros de llamada; un envío rechazado por un traspaso dudoso (SMPP `0x14`, REST `OUTCOME_UNKNOWN`) nunca se reembolsa y se entrega a la vez: se reembolsa aproximadamente un segundo después cuando se detiene dentro de la pasarela, aproximadamente un minuto después cuando nunca llegó a ella (0.18.3 reembolsaba en el acto), y sigue cobrado cuando un proveedor ya lo tenía; tras matar la pasarela, un proveedor espera a los registros de llamada que dejó la última ejecución antes de juzgar un mensaje que relee; el registro de llamada con precio de un primer envío se escribe cuando el proveedor responde; un escritor de base de datos atascado en un lote se ve en health tras 10 segundos. El registro de estado y cuatro de las correcciones afectan al backbone Kafka. **Migración 1.136.0** (una tabla nueva, nada reescrito): actualiza desde 0.18.3 con `--migrate`, la pasarela primero y después el panel de control; el rollback es solo el binario 0.18.3. Lee «Actualizar a 0.18.4» más abajo: lista lo que aún se sabe de este release. |
@@ -129,6 +130,54 @@ no coincide.
 cada release después cerró algo que el anterior expuso. Un defecto de facturación de segmentos, luego el
 emparejamiento de plantillas del que dependía, luego la gramática de placeholders, luego el trabajo de postpago, luego tres
 defectos en el camino de crédito. Los releases se agrupan cuando se está trabajando en una costura; así es como se ve.
+
+## Actualizar a 0.19.1
+
+0.19.1 trae **dos migraciones**, 1.139.0 y 1.140.0. Solo añaden; ninguna reescribe una tabla existente,
+y cada una tarda segundos:
+
+- **1.139.0** añade una columna, `vendors_checked`, a los registros de rechazo y a su archivo.
+- **1.140.0** añade un ajuste al catálogo de ajustes, el `retry.other.vendor` de los proveedores, y
+  corrige el valor por defecto que el catálogo indica para `maxRetries`, de 1 a 3.
+
+Desde 0.19.0, actualiza con `fireflo-install update --migrate`, la pasarela primero y después el panel
+de control. El panel de control 0.19.1.0 espera el esquema 1.140.0. La vuelta atrás es solo el binario
+0.19.0: 0.19.0 funciona sobre el esquema 1.140.0. Desde una versión anterior, lee primero las secciones
+de abajo para cada versión que te saltes.
+
+**Dos cosas se comportan de otra manera tras la actualización.**
+
+- **Un rechazo reintentable pasa a otro proveedor.** Cuando un proveedor responde un estado reintentable
+  (por defecto `0x14`, cola llena, y `0x58`, throttling) para un mensaje de una sola parte, el mensaje va
+  ahora a otro proveedor utilizable del mismo grupo de proveedores, cada proveedor una vez, y solo
+  después se reintenta en el mismo proveedor. Hasta 0.19.0 se reintentaba solo en el mismo proveedor.
+  Para mantener eso en un proveedor, desactiva en él **Retry on another vendor of the group**
+  (`retry.other.vendor = false`). Para mantenerlo en todos, fija
+  `outSms.default.retry.other.vendor = false`. Consulta
+  [Colas y reintentos](/es/platform/routing/queues-and-retries#un-rechazo-recorre-el-grupo-de-proveedores).
+- **En Kafka, un límite de backlog significa ahora el número que fijas.** El recuento en espera de un
+  proveedor llegaba a leer hasta el doble del número real de mensajes, así que un límite de backlog
+  rechazaba submits nuevos a aproximadamente la mitad de la cifra fijada. Ahora el recuento es correcto,
+  y un proveedor retiene hasta su límite completo antes de que se rechacen submits. Si elegiste un límite
+  a base de pruebas contra la cifra antigua, redúcelo a la mitad para mantener el mismo comportamiento.
+  El límite de antigüedad nunca se vio afectado, ni tampoco la cola en memoria.
+
+**Nada más que cambiar en tus ajustes.** `maxRetries` se comporta como antes: la pasarela siempre ha
+permitido 3 submits por mensaje en un proveedor que no fija ninguno. Solo cambia el valor por defecto
+que muestran el catálogo y el panel de control, de 1 a 3.
+
+**Qué saber.**
+
+- Los rechazos registrados antes de 0.19.1 no tienen lista de proveedores comprobados.
+- La vuelta por el grupo no cubre las tablas de menor coste, los mensajes largos (sus partes se quedan
+  con un proveedor) ni las copias hechas por una regla de copia.
+- La parte 1 de un mensaje largo rechazada con un estado de `status.retry.router` ahora falla, con su
+  reembolso y su acuse de fallo, en lugar de enrutarse de nuevo: sus otras partes ya habían ido al
+  primer proveedor.
+- El tarball del release trae un script nuevo, `scripts/fireflo-diagnose`. No cambia nada: informa de
+  lo que dicen el log, los registros de llamada y la máquina sobre una ventana de tiempo, para toda la
+  pasarela, un proveedor, un puerto de servidor o un número. Ejecútalo con `--help` para ver sus
+  opciones.
 
 ## Actualizar a 0.19.0
 

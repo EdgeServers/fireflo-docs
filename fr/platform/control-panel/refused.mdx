@@ -61,7 +61,7 @@ combien il y en a eu dans la fenêtre, ou qu'il n'y en a eu aucun.
 | **Too many waiting for credit; resend** | À partir de 0.17.2 (`creditQueueFull`). 10 000 messages du compte, ou 100 000 sur le gateway, attendaient déjà du crédit. Même cause que la précédente, en volume |
 | **Queue full** | La file du routeur était à capacité et a refusé plutôt que faire grossir le tas. Avant 0.17.2, les envois REST et gRPC refusés pour un crédit non confirmé à temps étaient aussi comptés ici |
 | **Could not be queued** | Accepté par les vérifications, mais n'a pas pu être passé — habituellement le broker |
-| **Vendor backlog full** | À partir de 0.15.1. Chaque vendor vers lequel le message pouvait aller avait dépassé sa limite de backlog, et aucune autre route n'était utilisable. Rien de facturé |
+| **Vendor backlog full** | À partir de 0.15.1. Chaque vendor vers lequel le message pouvait aller avait dépassé sa limite de backlog, et aucune autre route n'était utilisable. Rien de facturé. À partir de 0.19.1, la ligne liste chaque vendor qui a été interrogé — voir [Un refus en détail](#un-refus-en-détail) |
 | **Vendor unavailable** | À partir de 0.15.1. Le vendor vers lequel il irait n'a pas eu de bind depuis plus longtemps que `smsg.vendor.unbound.refuse.after.seconds`, et aucune autre route n'était utilisable. Rien de facturé |
 | **Database not answering; try again** | À partir de 0.15.1. La base était trop lente pour prendre de nouveaux messages, donc les nouveaux submits ont été refusés avant que quoi que ce soit ne soit facturé. Les messages déjà acceptés continuent |
 | **Gateway stopping** | Le gateway était en cours d'arrêt et ne prenait plus de nouveaux messages. Rien de facturé ; une nouvelle tentative passe dès qu'un autre nœud ou le gateway redémarré la prend |
@@ -70,7 +70,7 @@ combien il y en a eu dans la fenêtre, ou qu'il n'y en a eu aucun.
 | **Reference could not be checked; resend** | À partir de 0.18.2 (`clientRefUnchecked`). L'envoi portait un `client_ref`, et la base du gateway n'a pas répondu si cette référence avait déjà été utilisée, donc il a été refusé plutôt que de risquer de l'envoyer deux fois. Rien de facturé. REST `503` `DB_UNAVAILABLE` avec `Retry-After` ; l'expéditeur renvoie avec la même référence |
 | **Same reference still being sent; resend** | À partir de 0.18.2 (`clientRefInFlight`). Un envoi avec ce `client_ref` était encore en cours de passage quand la répétition est arrivée, donc la répétition a été refusée au lieu d'envoyer une seconde copie. Rien de facturé. Renvoyer avec la même référence renvoie l'identifiant de message du premier dès qu'il est passé |
 | **Never routed** | *Après acceptation.* Aucune règle activée n'a correspondu ; remboursé |
-| **Vendor refused it** | *Après acceptation.* L'opérateur a rejeté le submit ; remboursé |
+| **Vendor refused it** | *Après acceptation.* L'opérateur a rejeté le submit ; remboursé. À partir de 0.19.1, quand le message a d'abord fait le tour de son groupe de vendors, le détail dit jusqu'où : "Refused by 3 vendors (5 submits)" et la réponse du dernier vendor |
 | **Dropped by a filter** | *Après acceptation.* Un filter de routage l'a arrêté ; remboursé |
 | **Expired waiting for its vendor** | *Après acceptation.* En file pour un vendor, il a attendu plus longtemps que `smsg.vendor.backlog.expire.seconds` (ou sa propre validité) et n'a pas été envoyé ; remboursé, avec un accusé d'échec là où un accusé a été demandé |
 
@@ -111,7 +111,44 @@ période à la place.
 
 Dix colonnes par défaut : refused, why, vendor said, account, product, from, to, via, ingress
 server, message. Le sélecteur ajoute la raison en anglais, le détail du refus, s'il a été débité et
-remboursé, ce qui a été dit au client, le nom de code vendor, et les ids de ligne et de message.
+remboursé, ce qui a été dit au client, le nom de code vendor, les vendors vérifiés (à partir de
+0.19.1), et les ids de ligne et de message.
+
+**Ce qui a été dit au client** est l'un des suivants :
+
+| Affiché | Signifie |
+| :--- | :--- |
+| **Told at submit** | Refusé à l'entrée : la réponse au submit portait le refus, donc aucun accusé n'est dû |
+| **Receipt queued** | À partir de 0.19.1. Accepté, puis refusé par un vendor, et le client a demandé les accusés d'échec : l'accusé d'échec a été transmis quand la ligne a été écrite. Qu'il soit parti ou non figure sur l'enregistrement du message lui-même |
+| **Receipt sent** | Un accusé est reparti par le listener de la session SMPP |
+| **Webhook sent** | Le `dlr-url` de l'envoi a été appelé |
+| **Did not ask** | Le client n'a demandé aucun accusé pour cette issue. Fonctionne comme demandé |
+| **No dlr-url set** | Envoyé par l'API sans `dlr-url`, donc il n'y avait nulle part où envoyer un accusé |
+| **Told earlier** | Une partie antérieure du même message long l'avait déjà clos et avait envoyé son accusé |
+| **Could not send** | Cette installation ne fait tourner aucun service d'accusés |
+
+Jusqu'à 0.19.0, une ligne **Vendor refused it** affichait **Told at submit**, alors que l'on avait dit
+au client que le message était accepté. À partir de 0.19.1, elle dit ce qui est dû au client.
+
+## Un refus en détail
+
+À partir du panneau de contrôle 0.19.1.0. Cliquez sur une ligne, ou appuyez sur Entrée dessus, et un
+panneau s'ouvre à droite avec tout ce que l'on sait de ce refus. Les flèches de son en-tête, et les
+touches haut et bas, passent à la ligne suivante et précédente sans le fermer.
+
+- **Why**, en une phrase, avec s'il a été refusé à l'entrée ou après acceptation.
+- **Vendors checked**, sur une ligne *Vendor backlog full* ou *Vendor unavailable* : chaque vendor
+  vers lequel le message aurait pu aller, chacun avec sa raison, combien de messages il avait en
+  attente par rapport à sa limite, depuis combien de temps le plus ancien attendait, et s'il avait un
+  bind. Jusqu'à 16 vendors sont listés, avec le compte sur l'ensemble. Un refus nommait auparavant un
+  seul vendor, ce qui se lisait comme la faute de ce vendor alors que tout le groupe avait dépassé sa
+  limite.
+- **Attempts before it failed**, sur une ligne *Vendor refused it* : chaque submit fait à un vendor
+  pour ce message, dans l'ordre, avec le vendor et le statut qu'il a répondu.
+- **What the customer was told**, l'extrait du message, et par où il est entré.
+
+Les boutons du pied ouvrent d'autres refus du même compte, la page Vendors, et l'enregistrement propre
+du message quand il en a un.
 
 L'**extrait du message** — les 160 premiers caractères — est conservé **inconditionnellement**,
 contrairement au corps sur un enregistrement d'appel. Un refus de contenu ne peut pas être

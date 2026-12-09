@@ -157,6 +157,18 @@ devolvió al rechazar (para un envío rechazado porque su traspaso fue dudoso, d
 aproximadamente un minuto después). Que es lo que permite que las consultas de ingresos sumen esas columnas sin un
 filtro de resultado.
 
+Dos columnas dicen más sobre un rechazo:
+
+| Columna | Contiene |
+| :--- | :--- |
+| `vendors_checked` | Desde 0.19.1 (esquema 1.139.0). JSON, solo en una fila `vendorBacklog` o `vendorUnavailable`: los recuentos `checked` y `refused`, y `vendors`, hasta 16 entradas, cada una con el proveedor, su motivo, estado, recuento en espera, límite, antigüedad del más antiguo en espera, antigüedad máxima y bind. `NULL` en cualquier otro rechazo y en las filas anteriores a 0.19.1 |
+| `receipt` | Qué fue del acuse que debía el rechazo: `n/a` (rechazado en la puerta, comunicado en la respuesta), `queued` (desde 0.19.1: aceptado, después rechazado por un proveedor, acuse de fallo entregado), `sent-smpp`, `sent-webhook`, `not-requested`, `no-destination` (un envío por API sin `dlr-url`), `already-closed` (una parte anterior cerró el mensaje), `unavailable` (sin servicio de acuses) |
+
+Hasta 0.19.0 una fila `vendorRejected` llevaba `n/a`. Desde 0.19.1 lleva `queued`, `not-requested`
+o `no-destination`. Desde 0.19.1 cada mensaje `vendorRejected` tiene además su fila `cdr_final`: antes,
+cuando un proveedor rechazaba varios mensajes seguidos, algunos no tenían ninguna y no enviaban acuse de
+fallo, aunque se reembolsaban.
+
 ## `usage_daily`
 
 Una fila por cuenta, por producto, por día. **Diaria en lugar de mensual** así que cualquier período es un `SUM` sobre

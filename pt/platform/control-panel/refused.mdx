@@ -61,7 +61,7 @@ ou que não houve nenhum.
 | **Too many waiting for credit; resend** | A partir da 0.17.2 (`creditQueueFull`). 10,000 mensagens da account, ou 100,000 no gateway, já estavam esperando crédito. A mesma causa da anterior, em volume |
 | **Queue full** | A fila do router estava na capacidade e recusou em vez de crescer o heap. Antes da 0.17.2, envios REST e gRPC recusados por crédito não confirmado a tempo também eram contados aqui |
 | **Could not be queued** | Aceita pelas verificações, mas não pôde ser entregue — geralmente o broker |
-| **Vendor backlog full** | A partir da 0.15.1. Todo vendor para o qual a mensagem poderia ir tinha passado do seu limite de backlog, e nenhuma outra rota era utilizável. Nada cobrado |
+| **Vendor backlog full** | A partir da 0.15.1. Todo vendor para o qual a mensagem poderia ir tinha passado do seu limite de backlog, e nenhuma outra rota era utilizável. Nada cobrado. A partir da 0.19.1 a linha lista cada vendor que foi consultado — veja [Uma recusa em detalhe](#uma-recusa-em-detalhe) |
 | **Vendor unavailable** | A partir da 0.15.1. O vendor para o qual ela iria está sem bind há mais tempo do que `smsg.vendor.unbound.refuse.after.seconds`, e nenhuma outra rota era utilizável. Nada cobrado |
 | **Database not answering; try again** | A partir da 0.15.1. O banco de dados estava lento demais para receber novas mensagens, então novos submits foram recusados antes de qualquer cobrança. As mensagens já aceitas seguem em frente |
 | **Gateway stopping** | O gateway estava desligando e não recebeu novas mensagens. Nada cobrado; um retry passa assim que outro nó ou o gateway reiniciado o receber |
@@ -70,7 +70,7 @@ ou que não houve nenhum.
 | **Reference could not be checked; resend** | A partir da 0.18.2 (`clientRefUnchecked`). O envio trazia um `client_ref`, e o banco de dados do gateway não respondeu se essa referência já tinha sido usada, então ele foi recusado em vez de arriscar enviá-lo duas vezes. Nada cobrado. REST `503` `DB_UNAVAILABLE` com `Retry-After`; quem enviou reenvia com a mesma referência |
 | **Same reference still being sent; resend** | A partir da 0.18.2 (`clientRefInFlight`). Um envio com este `client_ref` ainda estava sendo repassado quando a repetição chegou, então a repetição foi recusada em vez de enviar uma segunda cópia. Nada cobrado. Reenviar com a mesma referência devolve o message id do primeiro assim que ele passar |
 | **Never routed** | *Após aceitação.* Nenhuma regra habilitada casou; reembolsado |
-| **Vendor refused it** | *Após aceitação.* A operadora rejeitou o submit; reembolsado |
+| **Vendor refused it** | *Após aceitação.* A operadora rejeitou o submit; reembolsado. A partir da 0.19.1, quando a mensagem deu antes a volta no seu grupo de fornecedores, o detalhe diz até onde foi: "Refused by 3 vendors (5 submits)" e a resposta do último vendor |
 | **Dropped by a filter** | *Após aceitação.* Um filtro de roteamento a parou; reembolsado |
 | **Expired waiting for its vendor** | *Após aceitação.* Enfileirada para um vendor, esperou mais do que `smsg.vendor.backlog.expire.seconds` (ou a sua própria validade) e não foi enviada; reembolsado, com um recibo de falha onde um foi pedido |
 
@@ -110,7 +110,43 @@ página pede um período.
 
 Dez colunas por padrão: refused, why, vendor said, account, product, from, to, via, ingress server,
 message. O selecionador adiciona o motivo em inglês, o detalhe da recusa, se foi cobrada e
-reembolsada, o que foi dito ao cliente, o nome do código do vendor, e os ids da linha e da mensagem.
+reembolsada, o que foi dito ao cliente, o nome do código do vendor, os vendors verificados (a partir da
+0.19.1), e os ids da linha e da mensagem.
+
+**What the customer was told** é um destes:
+
+| Mostrado | Significa |
+| :--- | :--- |
+| **Told at submit** | Recusada na entrada: a resposta ao submit levou a recusa, então nenhum recibo é devido |
+| **Receipt queued** | A partir da 0.19.1. Aceita, depois recusada por um vendor, e o cliente pediu recibos de falha: o recibo de falha foi repassado quando a linha foi gravada. Se ele saiu fica no registro da própria mensagem |
+| **Receipt sent** | Um recibo voltou pelo listener da sessão SMPP |
+| **Webhook sent** | O `dlr-url` do envio foi chamado |
+| **Did not ask** | O cliente não pediu recibo para este desfecho. Funcionando como pedido |
+| **No dlr-url set** | Enviada pela API sem `dlr-url`, então não havia para onde mandar um recibo |
+| **Told earlier** | Uma parte anterior da mesma mensagem longa já a tinha fechado e enviado o seu recibo |
+| **Could not send** | Esta instalação não roda nenhum serviço de recibos |
+
+Até a 0.19.0 uma linha **Vendor refused it** mostrava **Told at submit**, embora o cliente tivesse
+sido avisado de que a mensagem foi aceita. A partir da 0.19.1 ela diz o que é devido ao cliente.
+
+## Uma recusa em detalhe
+
+A partir do painel de controle 0.19.1.0. Clique numa linha, ou pressione Enter sobre ela, e um painel
+se abre à direita com tudo o que se sabe sobre aquela recusa. As setas no cabeçalho dele, e as teclas
+para cima e para baixo, passam para a linha seguinte e a anterior sem fechá-lo.
+
+- **Why**, numa frase, com a indicação de se foi recusada na entrada ou após aceitação.
+- **Vendors checked**, numa linha *Vendor backlog full* ou *Vendor unavailable*: cada vendor para o
+  qual a mensagem poderia ter ido, cada um com o seu motivo, quantas mensagens tinha em espera contra
+  o seu limite, há quanto tempo a mais antiga esperava, e se tinha bind. São listados até 16 vendors,
+  com a contagem sobre todos eles. Uma recusa nomeava um único vendor, o que parecia culpa desse
+  vendor quando o grupo inteiro estava acima do seu limite.
+- **Attempts before it failed**, numa linha *Vendor refused it*: cada submit feito a um vendor para
+  esta mensagem, em ordem, com o vendor e o status que ele respondeu.
+- **What the customer was told**, o trecho da mensagem, e por onde ela entrou.
+
+Os botões no pé do painel abrem mais recusas da mesma account, a página Vendors, e o registro da
+própria mensagem quando ela tem um.
 
 O **trecho da mensagem** — os primeiros 160 caracteres — é mantido **incondicionalmente**, diferente
 do corpo em um call record. Uma recusa de conteúdo não pode ser diagnosticada sem ver o que foi

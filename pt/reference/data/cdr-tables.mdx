@@ -161,6 +161,18 @@ foi devolvido na recusa (para um envio recusado porque o repasse dele foi incert
 até cerca de um minuto depois), o que permite que queries de receita somem essas colunas sem um
 filtro de desfecho.
 
+Duas colunas dizem mais sobre uma recusa:
+
+| Coluna | Guarda |
+| :--- | :--- |
+| `vendors_checked` | A partir da 0.19.1 (esquema 1.139.0). JSON, só numa linha `vendorBacklog` ou `vendorUnavailable`: as contagens `checked` e `refused`, e `vendors`, até 16 entradas, cada uma com o fornecedor, o motivo, o estado, a contagem em espera, o limite, a idade da mais antiga em espera, a idade máxima e o bind. `NULL` em todas as outras recusas e nas linhas de antes da 0.19.1 |
+| `receipt` | O que aconteceu com o receipt que a recusa devia: `n/a` (recusada na entrada, avisado na resposta), `queued` (a partir da 0.19.1: aceita, depois recusada por um fornecedor, receipt de falha repassado), `sent-smpp`, `sent-webhook`, `not-requested`, `no-destination` (um envio pela API sem `dlr-url`), `already-closed` (uma parte anterior fechou a mensagem), `unavailable` (sem serviço de receipts) |
+
+Até a 0.19.0 uma linha `vendorRejected` trazia `n/a`. A partir da 0.19.1 ela traz `queued`,
+`not-requested` ou `no-destination`. A partir da 0.19.1 toda mensagem `vendorRejected` também tem a sua
+linha em `cdr_final`: antes, quando um fornecedor recusava várias mensagens em pouco tempo, algumas não
+tinham nenhuma e não enviavam receipt de falha, embora fossem reembolsadas.
+
 ## `usage_daily`
 
 Uma linha por conta, por produto, por dia. **Diário em vez de mensal** para que qualquer período seja

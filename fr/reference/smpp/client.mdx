@@ -70,6 +70,7 @@ raison.
 | Clé | Défaut | Description |
 | :--- | :--- | :--- |
 | `status.retry.worker` | `20,88` | Codes de statut qui déclenchent un retry **local** chez ce fournisseur. |
+| `retry.other.vendor` | `true` | À partir de 0.19.1. Un statut de `status.retry.worker` envoie d'abord un message en une seule partie à un autre fournisseur utilisable de son groupe de fournisseurs, chaque fournisseur une fois ; ce fournisseur ne fait de retry que lorsqu'il n'en reste aucun. `false` : retry ici seulement. La valeur par défaut pour toute la passerelle est `outSms.default.retry.other.vendor`. |
 | `status.retry.router` | `""` | Codes de statut qui repoussent le message au routeur pour une autre route. |
 | `status.retry.router.removeHlr` | `true` | Retirer les infos de routage réseau au repousser. |
 

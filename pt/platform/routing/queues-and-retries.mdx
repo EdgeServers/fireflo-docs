@@ -55,8 +55,8 @@ Veja [Códigos de status SMPP](/reference/smpp/status-codes).
 
 ## Quanto uma mensagem pode custar em um fornecedor
 
-`maxRetries` limita o **total** de `submit_sm` que uma mensagem pode custar em um fornecedor. Isso
-inclui as retentativas dentro do worker **e** cada volta pelo roteador.
+`maxRetries` (padrão `3`) limita o **total** de `submit_sm` que uma mensagem pode custar em um
+fornecedor. Isso inclui as retentativas dentro do worker **e** cada volta pelo roteador.
 
 <Warning>
 Antes ele limitava só a metade dentro do worker, e cada volta pelo roteador liberava uma nova
@@ -74,6 +74,38 @@ Uma ausência de match, e um filtro pedindo a mensagem de volta, contam como uma
 
 `outSms.routing.retryBackoffMillis` (padrão `100`) é um atraso na **mensagem**, não no roteador. A
 thread estaciona a mensagem e passa direto para a próxima.
+
+## Uma recusa dá a volta no grupo de fornecedores
+
+A partir da 0.19.1. Quando um fornecedor responde um status listado no seu `status.retry.worker` (por
+padrão `0x14`, fila cheia, e `0x58`, throttled) e a mensagem veio por um
+[grupo de fornecedores](/pt/platform/routing/writing-rules#grupos-de-fornecedores), a mensagem vai para
+**outro fornecedor utilizável desse grupo** em vez de voltar para o mesmo. Um fornecedor que já recusou
+a mensagem não a recebe de novo enquanto houver outro que ainda não a recebeu, então cada fornecedor a
+recebe uma vez. Quando não sobra nenhum, ou nenhum é utilizável (fora do ar, pausado, sem bind, acima
+dos seus limites de backlog), o fornecedor que está com ela retenta no mesmo lugar até o seu próprio
+`maxRetries`, e então a mensagem falha.
+
+| Configuração | Escopo | Padrão | O que faz |
+| :--- | :--- | :--- | :--- |
+| `retry.other.vendor` | Um fornecedor: decide o fornecedor que recusa | `true` | Ligada: as recusas retentáveis dele vão primeiro para outro fornecedor do grupo. Desligada: são retentadas só neste fornecedor, como até a 0.19.0 |
+| `outSms.default.retry.other.vendor` | O gateway inteiro | `true` | O valor para todo fornecedor que não define o seu |
+
+As duas valem sem reiniciar. No painel de controle, a chave do fornecedor é **Retry on another vendor
+of the group**.
+
+O que uma mensagem que falhou custou fica no registro de recusa dela: "Refused by 3 vendors (5 submits); the last, X,
+answered 0x00000014". Com todos os fornecedores utilizáveis, um grupo de N fornecedores custa N−1
+submits na volta mais até `maxRetries` no último. `outSms.routing.maxAttempts` continua sendo o limite
+externo.
+
+Não cobertos, e retentados no mesmo lugar como antes: tabelas de menor custo, mensagens longas (as
+partes de uma mensagem ficam com um só fornecedor), cópias feitas por uma regra de cópia, e submits que
+um fornecedor nunca respondeu.
+
+A partir da 0.19.1, um grupo round-robin também mantém sua rotação justa enquanto um fornecedor está
+recusando: uma mensagem passada adiante por esse fornecedor não consome mais a vez dos outros
+fornecedores.
 
 ## Dois números que significam mensagens perdidas
 
